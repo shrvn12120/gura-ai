@@ -1295,6 +1295,14 @@ export async function POST(
       },
     );
   }
+   if (!sessionId) {
+    return new Response(
+      "No session found",
+      {
+        status: 400,
+      },
+    );
+  }
 
   /* -------------------------------------------------------
      NDJSON
