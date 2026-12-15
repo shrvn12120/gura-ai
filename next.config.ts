@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   compress: false,
     experimental: {
     hideLogsAfterAbort: true,
+    agentUpgrade: "security",
   },
   cacheComponents: true,
   images: {
