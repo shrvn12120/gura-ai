@@ -1,0 +1,444 @@
+[
+  {
+    "id": "01",
+    "section": "Our island, our future",
+    "layout": "cover",
+    "eyebrow": "Explore Guraidhoo AI · Community presentation",
+    "title": "Our island may be small. Our ideas do not have to be.",
+    "description": "Explore Guraidhoo AI is a step toward making our island easier to discover, better connected, and ready for new opportunities.",
+    "durationSeconds": 65,
+    "notes": "Good morning everyone. Today I want to introduce an idea that I believe can be useful for Guraidhoo—not just for visitors, but for the people who live and work here.\n\nWe are a small island, but we have many things worth sharing: our people, our businesses, our culture, our natural beauty and our local knowledge. Technology gives us new ways to connect these things to people all over the world.\n\nThis is not simply a presentation about a chatbot. It is a conversation about what we could build together, starting with something useful today and learning how to grow it responsibly in the future.",
+    "appPath": "/",
+    "tag": "Guraidhoo · Maldives",
+    "presenterCue": "Start with people and the island. Avoid explaining software yet."
+  },
+  {
+    "id": "02",
+    "section": "The problem",
+    "layout": "story",
+    "eyebrow": "The opportunity in front of us",
+    "title": "Our businesses exist. But can everyone find them?",
+    "description": "A visitor may search different websites, ask around, or miss a good local business entirely.",
+    "durationSeconds": 85,
+    "notes": "Imagine a visitor arriving in Guraidhoo for the first time. They want to know where to eat, whether they can book an activity, where to rent something, or how to contact a guesthouse. They may search Google, check social media, ask their hotel or walk around.\n\nOften this works. But sometimes useful information is scattered, outdated or hard to find. Now imagine a small café or excursion operator with a great service but no dedicated website or marketing team. Visitors may never learn that the business exists.\n\nThe problem we are trying to solve is not that our island lacks good places or services. It is that finding them should be easier. Ask the audience: what would a new visitor find difficult to discover today?",
+    "stages": [
+      {
+        "title": "For visitors",
+        "text": "Useful information may be scattered across several places."
+      },
+      {
+        "title": "For businesses",
+        "text": "Great services can be difficult to discover online."
+      },
+      {
+        "title": "For Guraidhoo",
+        "text": "Local knowledge deserves one reliable starting point."
+      }
+    ],
+    "takeaway": "A good business should not be invisible simply because it has a small online presence.",
+    "presenterCue": "Invite one quick audience example; do not dwell."
+  },
+  {
+    "id": "03",
+    "section": "What is AI?",
+    "layout": "story",
+    "eyebrow": "Technology in simple language",
+    "title": "Think of AI as a digital information assistant.",
+    "description": "People ask ordinary questions. The guide searches available island information and helps them find useful answers.",
+    "durationSeconds": 75,
+    "notes": "Artificial intelligence can sound complicated. But for today's purpose, imagine an information desk that visitors can ask questions in everyday language.\n\nA visitor does not have to learn technical commands or know exactly which website to search. They can simply write: “Where can I get breakfast?” or “What activities can I do here?” The assistant looks through the Guraidhoo information it has and tries to offer a relevant answer.\n\nIt is important to know that AI is not a person and does not know everything. It can make mistakes, especially if the information is missing or old. That is why human knowledge and local participation remain essential. We want technology that supports our people, not something that replaces them.",
+    "stages": [
+      {
+        "title": "Ask",
+        "text": "Use everyday language."
+      },
+      {
+        "title": "Find",
+        "text": "Search relevant Guraidhoo listings."
+      },
+      {
+        "title": "Follow up",
+        "text": "Use available contacts and place details."
+      }
+    ],
+    "takeaway": "AI is a helpful tool—not a replacement for local people or human judgment.",
+    "presenterCue": "Keep this as simple as explaining a help desk."
+  },
+  {
+    "id": "04",
+    "section": "Live demonstration",
+    "layout": "app",
+    "eyebrow": "Live product · ai.devemm.com",
+    "title": "One question can lead to a useful local answer.",
+    "description": "See how a visitor can discover restaurants, activities, services, and contact details through a simple conversation.",
+    "durationSeconds": 210,
+    "notes": "Now let me show you what I mean. This is the real Explore Guraidhoo AI guide. I will ask it a question that a visitor might naturally ask.\n\nFirst, try “Where can I have breakfast in Guraidhoo?” and show how it finds relevant places. Next, ask about an excursion or activity. Finally, ask for a useful public place or service and highlight available contact information and locations. The purpose is to show how natural a question can be—not to show programming or the admin dashboard.\n\nInvite one person to suggest a question if time allows. Explain that the guide relies on the directory and may not know live prices, availability or the latest opening hours. For important details, visitors should confirm with the business. Keep a pre-recorded backup if internet access is unreliable.",
+    "stages": [
+      {
+        "title": "Ask",
+        "text": "A visitor writes a normal question."
+      },
+      {
+        "title": "Discover",
+        "text": "AI searches local information."
+      },
+      {
+        "title": "Act",
+        "text": "Visitor contacts a relevant business."
+      }
+    ],
+    "appPath": "/",
+    "frameCaption": "Explore Guraidhoo visitor assistant · live preview",
+    "presenterCue": "3½-minute demo. Pre-test three questions; never display private conversations."
+  },
+  {
+    "id": "05",
+    "section": "Business benefits",
+    "layout": "story",
+    "eyebrow": "Restaurants · guesthouses · shops · excursions",
+    "title": "More visibility can mean more opportunity.",
+    "description": "A local business should not need a large marketing budget to be discovered by interested visitors.",
+    "durationSeconds": 90,
+    "notes": "To the business owners here, think of your own restaurant, shop, guesthouse, rental service or excursion business. Even if you offer excellent service, customers still need to know you exist.\n\nA well-maintained listing can help people find your business, understand what you offer, see where you are and contact you. That matters especially for smaller businesses that may not have a website, marketing staff or advertising budget.\n\nThis does not guarantee that the AI will bring customers or sales. But it gives potential customers another route to discover you. And because the platform is about Guraidhoo, it can focus on businesses that might be overlooked by broad international travel websites. The long-term goal is to reduce the barriers to being visible online.",
+    "stages": [
+      {
+        "title": "Get discovered",
+        "text": "Appear when visitors ask about relevant services."
+      },
+      {
+        "title": "Make contact easier",
+        "text": "Show phone numbers, social links and locations where available."
+      },
+      {
+        "title": "Reach more visitors",
+        "text": "Help people learn about local options before arriving."
+      }
+    ],
+    "takeaway": "More discovery creates possibilities—not guaranteed sales.",
+    "presenterCue": "Mention a small café or local operator as an example."
+  },
+  {
+    "id": "06",
+    "section": "Benefits for residents",
+    "layout": "story",
+    "eyebrow": "Not just for tourists",
+    "title": "This should be useful for the whole island.",
+    "description": "Beyond tourism, a trusted guide could help people find services, community information, and local contacts.",
+    "durationSeconds": 70,
+    "notes": "Although tourism is the starting point, residents can also benefit from making reliable public information easier to find.\n\nThink about local facilities, community services, useful contact details, events and information that people frequently ask others for. A well-maintained island guide could eventually help answer some of these everyday questions.\n\nBut the information must be correct, and the community must decide what is appropriate to make public. Not every future idea is already available in the application. I want to listen to residents about which kinds of information would actually be useful to them. If a technology serves only tourists and ignores local people, we should ask how to make it better.",
+    "stages": [
+      {
+        "title": "Everyday help",
+        "text": "Find local places and services."
+      },
+      {
+        "title": "Shared knowledge",
+        "text": "Make public island information easier to access."
+      },
+      {
+        "title": "Community voice",
+        "text": "Let residents suggest what the guide should improve."
+      }
+    ],
+    "takeaway": "Build with the community, not just for visitors.",
+    "presenterCue": "Make clear these are possible future uses, not all live features."
+  },
+  {
+    "id": "07",
+    "section": "Young people",
+    "layout": "story",
+    "eyebrow": "Skills · creativity · future careers",
+    "title": "We should not only use technology. We should learn to build it.",
+    "description": "Digital skills can create new possibilities for Guraidhoo’s students, creators, and future entrepreneurs.",
+    "durationSeconds": 90,
+    "notes": "The opportunity is bigger than helping tourists. Imagine what this project could teach our young people.\n\nA student can begin with photography, writing, translation or helping a business update its information. From there, they might learn design, digital marketing, programming or how AI systems work. These skills can be useful far beyond our island.\n\nNot everyone needs to become a software developer. A successful digital community also needs good communicators, designers, organizers, photographers, business owners and people who understand local needs.\n\nMy hope is that a young person can look at this project and say: someone from Guraidhoo can build technology too. Maybe their first contribution is small. That first experience can lead to the confidence to create something much bigger.",
+    "stages": [
+      {
+        "title": "Learn",
+        "text": "AI literacy, programming and design."
+      },
+      {
+        "title": "Contribute",
+        "text": "Photography, translation and local content."
+      },
+      {
+        "title": "Build",
+        "text": "Create new digital services and businesses."
+      }
+    ],
+    "takeaway": "The most valuable long-term result may be local skills and confidence.",
+    "presenterCue": "Address students and parents directly."
+  },
+  {
+    "id": "08",
+    "section": "Google’s beginning",
+    "layout": "story",
+    "eyebrow": "A lesson from global technology",
+    "title": "Google began with one useful problem: finding information.",
+    "description": "A Stanford research project in the 1990s grew into a company whose services are used around the world.",
+    "durationSeconds": 85,
+    "notes": "Let me share a familiar example. In the 1990s, as the internet grew, finding useful information was becoming a difficult problem. Two Stanford students, Larry Page and Sergey Brin, worked on a better way to search web pages. Google was officially formed in 1998 and began in university rooms and a garage.\n\nToday, Google is part of Alphabet and is known for Search, Maps, Gmail, YouTube, Android and its AI and cloud technologies. It took years of work, investment and learning to become what it is now.\n\nThe lesson is not that our project will become Google. Most startups never reach that scale. The lesson is that a focused solution to a real problem can become the starting point for much more. The first step is to make one thing genuinely useful.",
+    "stages": [
+      {
+        "title": "1990s",
+        "text": "Students worked on better web search at Stanford."
+      },
+      {
+        "title": "1998",
+        "text": "Google became a company."
+      },
+      {
+        "title": "Today",
+        "text": "A global technology business within Alphabet."
+      }
+    ],
+    "takeaway": "Start with a real problem. Solve it well. Improve from there.",
+    "presenterCue": "Explain the starting problem before describing the big company.",
+    "sources": [
+      {
+        "label": "Google — Our story",
+        "url": "https://about.google/company-info/our-story/"
+      }
+    ]
+  },
+  {
+    "id": "09",
+    "section": "Airbnb’s beginning",
+    "layout": "story",
+    "eyebrow": "A lesson from tourism",
+    "title": "Airbnb started by welcoming three guests.",
+    "description": "A small home-hosting idea in 2007 grew into a worldwide travel marketplace.",
+    "durationSeconds": 80,
+    "notes": "Now look at Airbnb, a company connected to tourism. In 2007, two hosts welcomed three guests into their San Francisco home. The initial idea was simple: connect a person who needed accommodation with someone who could offer it.\n\nOver time this became a global marketplace. As of its May 2026 company update, Airbnb reported more than 9 million active listings worldwide. This growth took time and involved building trust between guests and hosts.\n\nThink about the similarity in the problem, not the size of the business. Guraidhoo already has guesthouses, restaurants, activity operators and people who offer useful services. A local platform can help visitors discover those existing opportunities. We are not yet an Airbnb-style booking marketplace, but this example shows the power of connecting supply with demand.",
+    "stages": [
+      {
+        "title": "2007",
+        "text": "Two hosts welcomed three guests."
+      },
+      {
+        "title": "Today",
+        "text": "9M+ active listings worldwide (May 2026)."
+      },
+      {
+        "title": "Lesson",
+        "text": "Platforms connect people who offer and need services."
+      }
+    ],
+    "takeaway": "A platform can make existing local resources easier to find.",
+    "presenterCue": "Distinguish current listing discovery from future booking functionality.",
+    "sources": [
+      {
+        "label": "Airbnb — About us, May 2026",
+        "url": "https://news.airbnb.com/about-us"
+      }
+    ]
+  },
+  {
+    "id": "10",
+    "section": "More examples",
+    "layout": "story",
+    "eyebrow": "Travel discovery · everyday communication",
+    "title": "Booking.com and WhatsApp also began with simple needs.",
+    "description": "One simplified travel booking. The other made staying in touch easier. Both scaled by being useful.",
+    "durationSeconds": 65,
+    "notes": "Booking.com began as a small Dutch travel startup in 1996. Its idea was to make it easier for travelers to find and book places to stay. Today, it is a major international travel platform.\n\nWhatsApp was founded in 2009 and became a simple way for people to communicate. Today, more than three billion people use it, according to its official website.\n\nWhat matters to our presentation is what these companies did at the beginning: they removed difficulty from everyday tasks. They did not ask people to understand complex technology before using it. They made the experience simple. That is the standard we should aim for with our own island guide.",
+    "stages": [
+      {
+        "title": "Booking.com",
+        "text": "From Dutch startup in 1996 to global travel platform."
+      },
+      {
+        "title": "WhatsApp",
+        "text": "From a simple messaging tool to 3B+ users."
+      },
+      {
+        "title": "Common idea",
+        "text": "Reduce effort for ordinary people."
+      }
+    ],
+    "takeaway": "Good technology feels simple to the person using it.",
+    "presenterCue": "Short comparison—avoid making this a finance or statistics lesson.",
+    "sources": [
+      {
+        "label": "Booking.com — Fast facts",
+        "url": "https://news.booking.com/fast-facts"
+      },
+      {
+        "label": "WhatsApp — About us",
+        "url": "https://www.whatsapp.com/about"
+      }
+    ]
+  },
+  {
+    "id": "11",
+    "section": "What we can learn",
+    "layout": "story",
+    "eyebrow": "The common lesson",
+    "title": "Start small. Make it useful. Build trust.",
+    "description": "Global success stories offer useful lessons—not a promise that every startup will follow the same path.",
+    "durationSeconds": 60,
+    "notes": "Let me bring these examples back to Guraidhoo. Google made information easier to find. Airbnb connected hosts and guests. Booking.com made travel booking easier. WhatsApp made communication simple.\n\nThey were different businesses, but they focused on problems that mattered to people. That is what I want us to learn—not the assumption that we will automatically become a giant company.\n\nBefore dreaming about expanding to other islands or countries, we must make the Guraidhoo experience trustworthy. Our starting goals should be practical: useful answers, accurate information, active local businesses and a service that residents are comfortable recommending.",
+    "stages": [
+      {
+        "title": "Solve a need",
+        "text": "Begin with a problem people recognize."
+      },
+      {
+        "title": "Earn trust",
+        "text": "Get details right and fix errors."
+      },
+      {
+        "title": "Grow carefully",
+        "text": "Expand only when the first experience works well."
+      }
+    ],
+    "takeaway": "Our first success is helping Guraidhoo—not chasing impressive numbers.",
+    "presenterCue": "Pause before explaining the future vision."
+  },
+  {
+    "id": "12",
+    "section": "The long-term vision",
+    "layout": "roadmap",
+    "eyebrow": "A possible path forward",
+    "title": "Begin with Guraidhoo. Prove it works. Then expand.",
+    "description": "A trusted local guide can become the foundation for business tools, partnerships, and eventually other destinations.",
+    "durationSeconds": 100,
+    "notes": "Here is how I imagine the long-term development. First, make the current Guraidhoo guide accurate, useful and familiar to local businesses and visitors. That means checking listings, improving answers and welcoming feedback.\n\nNext, we could make it easier for owners to manage their information and for visitors to send inquiries. Later, with the right partners, we could explore excursion requests, booking workflows, multilingual support and payment connections.\n\nIf we demonstrate that this approach works in Guraidhoo, the underlying technology could one day be adapted for other islands. Each island would still require local knowledge, proper partnerships and its own trustworthy data. Eventually, similar challenges exist beyond the Maldives too.\n\nThese are possibilities, not existing features or guaranteed plans. We should grow only as quickly as we can maintain quality and trust.",
+    "stages": [
+      {
+        "title": "1 · Today",
+        "text": "Helpful Guraidhoo guide and trusted listings."
+      },
+      {
+        "title": "2 · Stronger",
+        "text": "More businesses, languages and verified updates."
+      },
+      {
+        "title": "3 · Connected",
+        "text": "Business inquiries and partner workflows."
+      },
+      {
+        "title": "4 · Other islands",
+        "text": "Adapt the model with local communities."
+      },
+      {
+        "title": "5 · Beyond",
+        "text": "Explore similar destinations and markets."
+      }
+    ],
+    "takeaway": "Expansion should follow local usefulness—not come before it.",
+    "presenterCue": "Clearly separate what exists today from what is only a possible next step."
+  },
+  {
+    "id": "13",
+    "section": "New opportunities",
+    "layout": "story",
+    "eyebrow": "Opportunity · skills · local enterprise",
+    "title": "The chatbot is only the beginning.",
+    "description": "A local digital platform could support new services, small businesses, partnerships, and skills.",
+    "durationSeconds": 105,
+    "notes": "I want everyone to imagine what can grow around this platform. The chatbot is simply the part a visitor sees. Behind it, many useful services could be created.\n\nOne opportunity is helping businesses improve their digital presence: descriptions, photos, menus, translations and contact information. Another is activity discovery, where visitors can find local experiences and make inquiries. There may also be tools for operators to manage customer questions or requests more efficiently.\n\nThink about opportunities for our young people: photography, software development, graphic design, translation, tourism content and digital support. These are skills that can also be offered to people outside Guraidhoo.\n\nA successful platform must eventually find a sustainable way to cover its costs, and any paid placement or fee should be clear and fair. None of these possibilities automatically creates jobs or revenue. But building useful local infrastructure gives people more things to experiment with.",
+    "stages": [
+      {
+        "title": "Business services",
+        "text": "Profiles, menus, photography and translations."
+      },
+      {
+        "title": "Tourism services",
+        "text": "Activity discovery, inquiries and possible future bookings."
+      },
+      {
+        "title": "New skills and work",
+        "text": "Content, design, programming and digital support."
+      }
+    ],
+    "takeaway": "The opportunity is not only to use technology—it is to create value around it.",
+    "presenterCue": "Ask: what service could you imagine offering through this platform?"
+  },
+  {
+    "id": "14",
+    "section": "Keeping information accurate",
+    "layout": "story",
+    "eyebrow": "Owners + administrators + review",
+    "title": "Our community helps keep the AI useful.",
+    "description": "Business owners can propose updates; authorized administrators can review them before publication.",
+    "durationSeconds": 85,
+    "notes": "A question people may ask is: who makes sure the information is correct? This is one of the most important parts of the project.\n\nThe platform has a local directory. Authorized staff can manage listings. When public editing is enabled, a business owner can use a listing-specific link and password to update details, without accessing the full administration area.\n\nOwners can propose changes to descriptions, contacts, images or other business information. Changes are submitted for review rather than automatically replacing what the public sees. Administrators can approve or reject the proposed updates.\n\nFor example, if a café changes its opening hours or contact number, the owner should be able to help keep that information up to date. This is why the project needs human participation, not just AI. In a public demonstration, do not show real passwords or private records.",
+    "stages": [
+      {
+        "title": "Owner updates",
+        "text": "A business proposes a change to its listing."
+      },
+      {
+        "title": "Admin review",
+        "text": "Authorized staff check the proposed details."
+      },
+      {
+        "title": "Publish",
+        "text": "Approved information becomes available to the guide."
+      }
+    ],
+    "takeaway": "Trusted answers require people who care about accurate information.",
+    "presenterCue": "Explain the workflow; avoid long technical dashboard demos."
+  },
+  {
+    "id": "15",
+    "section": "Trust and responsibility",
+    "layout": "story",
+    "eyebrow": "Accuracy · privacy · fairness",
+    "title": "Good technology needs trust—not just clever answers.",
+    "description": "Accuracy, privacy, fair visibility, and easy correction are essential if people are going to rely on the guide.",
+    "durationSeconds": 70,
+    "notes": "AI can sometimes produce incomplete or incorrect answers. A listing can become outdated. A visitor may rely on an answer that should have been confirmed with a business.\n\nWe need to make it easy to report errors and improve the information. We should respect private information, avoid displaying sensitive conversations, and be fair in how different businesses are represented. If the platform later introduces advertisements or paid promotion, those should be clearly identified.\n\nThe goal is not to claim the guide knows everything. The goal is to build a service that people can trust because we acknowledge its limitations, invite corrections and improve it continuously. Trust is built with the community, not by technology alone.",
+    "stages": [
+      {
+        "title": "Check facts",
+        "text": "Owners and admins maintain local information."
+      },
+      {
+        "title": "Protect people",
+        "text": "Avoid exposing private conversations or personal details."
+      },
+      {
+        "title": "Correct quickly",
+        "text": "Make feedback and error reports straightforward."
+      }
+    ],
+    "takeaway": "Technology earns trust when people can question and improve it.",
+    "presenterCue": "Avoid promising perfection. Explain realistic safeguards."
+  },
+  {
+    "id": "16",
+    "section": "Build it together",
+    "layout": "closing",
+    "eyebrow": "Thank you · join the conversation",
+    "title": "Our island may be small. Our future is ours to shape.",
+    "description": "Try the guide. Share feedback. Help keep your information correct. Let’s create something useful for Guraidhoo together.",
+    "durationSeconds": 70,
+    "notes": "I want to finish with one idea. The purpose of Explore Guraidhoo AI is not simply to bring artificial intelligence to our island. It is to use technology to create opportunities for the people who live here.\n\nIf you own a business, help us keep your information accurate. If you are a student, consider what digital skill you would like to learn. If you are a community leader, think about the public information people need. And if you are a resident, try the system and tell us what is missing.\n\nWe cannot promise where this project will lead. But we can choose to learn, cooperate and build something worthwhile. Guraidhoo is where this starts. Thank you—and please try the guide at ai.devemm.com.",
+    "stages": [
+      {
+        "title": "Try it",
+        "text": "Ask a question about Guraidhoo."
+      },
+      {
+        "title": "Improve it",
+        "text": "Share corrections and useful ideas."
+      },
+      {
+        "title": "Join in",
+        "text": "Help local people and businesses benefit."
+      }
+    ],
+    "takeaway": "Let’s build useful technology with our community.",
+    "tag": "ai.devemm.com",
+    "presenterCue": "Close by inviting business owners and residents to take part.",
+    "actions": [
+      {
+        "label": "Open Explore Guraidhoo AI",
+        "href": "https://ai.devemm.com",
+        "primary": true
+      }
+    ]
+  }
+]

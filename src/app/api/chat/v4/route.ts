@@ -1527,7 +1527,7 @@ ${dateTimeContext}
     },
   );
 
-  await safeLogConversation({
+  safeLogConversation({
     sessionId,
 
     model:
@@ -1652,7 +1652,7 @@ ${dateTimeContext}
                 },
               );
 
-            await safeLogConversation({
+            safeLogConversation({
               sessionId,
 
               model:
@@ -1714,7 +1714,7 @@ ${dateTimeContext}
             },
           );
 
-          await safeLogConversation({
+          safeLogConversation({
             sessionId,
 
             model:

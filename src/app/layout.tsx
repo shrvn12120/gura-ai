@@ -6,6 +6,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "sonner";
 import { Suspense } from "react";
 import WigetThemeHandler from "@/components/wiget-theme-handler";
+import "leaflet/dist/leaflet.css";
+import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
