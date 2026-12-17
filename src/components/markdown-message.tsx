@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 
 interface Props {
   content: string;
+  onMapLinkClick?: (href: string) => void;
 }
 
 /* =========================================================
@@ -64,7 +65,7 @@ MarkdownImage.displayName = "MarkdownImage";
 /* =========================================================
    MARKDOWN MESSAGE COMPONENT
 ========================================================= */
-const MarkdownMessage = ({ content }: Props) => {
+const MarkdownMessage = ({ content, onMapLinkClick }: Props) => {
   const markdown = useMemo(() => content, [content]);
 
   const dir = useMemo(() => getTextDirection(content), [content]);
@@ -75,15 +76,29 @@ const MarkdownMessage = ({ content }: Props) => {
       a: ({ href = "", children, ...props }) => {
         const isTelOrMail =
           href.startsWith("tel:") || href.startsWith("mailto:");
+        const isInternalMapLink =
+          Boolean(onMapLinkClick) && href.startsWith("/dev/user");
 
         return (
           <a
             {...props}
             href={href}
             dir="ltr"
+            onClick={
+              isInternalMapLink
+                ? (e) => {
+                    e.preventDefault();
+                    onMapLinkClick?.(href);
+                  }
+                : undefined
+            }
             className="text-cyan-600 dark:text-cyan-400 underline underline-offset-4 hover:opacity-80 transition-opacity"
-            target={isTelOrMail ? undefined : "_blank"}
-            rel={isTelOrMail ? undefined : "noopener noreferrer"}
+            target={isTelOrMail || isInternalMapLink ? undefined : "_blank"}
+            rel={
+              isTelOrMail || isInternalMapLink
+                ? undefined
+                : "noopener noreferrer"
+            }
           >
             {children}
           </a>
@@ -240,7 +255,7 @@ const MarkdownMessage = ({ content }: Props) => {
 
       br: () => <br />,
     }),
-    [isRtl]
+    [isRtl, onMapLinkClick]
   );
 
   return (

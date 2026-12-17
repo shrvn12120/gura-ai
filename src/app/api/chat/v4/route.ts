@@ -15,7 +15,9 @@ import {
 } from "@/lib/jevUtils";
 
 const GEMINI_MODEL = "gemini-3.7-flash";
-const OPENAI_MODEL = "gpt-5.6-luna";
+const OPENAI_MODEL = "gpt-6.2-sol";
+// gpt-5.6-luna
+// gpt-6.3-astra
 
 const RAG_LIMIT = 10;
 const MAX_TOOL_LOOPS = 3;

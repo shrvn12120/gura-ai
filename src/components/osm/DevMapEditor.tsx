@@ -346,6 +346,9 @@ export default function DevMapEditor({
         opacity: showBaseTiles ? 0.55 : 0,
       }
     ).addTo(map);
+
+
+
     baseTileRef.current = tiles;
 
     const overlayControlsGroup = L.layerGroup().addTo(map);
@@ -910,7 +913,7 @@ export default function DevMapEditor({
         <div ref={containerRef} className="h-full w-full z-0" />
 
         {/* Top Quick-Draw & Road Connectivity Toolbar */}
-        <div className="absolute top-3 left-14 right-3 z-[1000] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="absolute top-3 left-14 right-3 z-1000 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
           <div className="flex items-center gap-1.5 bg-slate-900/95 backdrop-blur border border-slate-700 p-1.5 rounded-xl shadow-xl pointer-events-auto">
             <button
               type="button"
@@ -1029,7 +1032,7 @@ export default function DevMapEditor({
         </div>
 
         {/* Road Connectivity Legend */}
-        <div className="absolute bottom-3 left-3 z-[1000] bg-slate-900/90 backdrop-blur border border-slate-700 px-3 py-2 rounded-lg text-[11px] flex items-center gap-4 shadow-lg">
+        <div className="absolute bottom-3 left-3 z-1000 bg-slate-900/90 backdrop-blur border border-slate-700 px-3 py-2 rounded-lg text-[11px] flex items-center gap-4 shadow-lg">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 inline-block" />
             Connected Junction
@@ -1048,7 +1051,7 @@ export default function DevMapEditor({
         </div>
 
         {statusMsg && (
-          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-[1000] bg-emerald-600 text-white px-4 py-2 rounded-full text-xs font-medium shadow-xl flex items-center gap-1.5">
+          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-1000 bg-emerald-600 text-white px-4 py-2 rounded-full text-xs font-medium shadow-xl flex items-center gap-1.5">
             <Check className="h-4 w-4" />
             {statusMsg}
           </div>

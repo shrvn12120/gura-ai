@@ -9,6 +9,7 @@ import React, {
   forwardRef,
 } from "react";
 import L from "leaflet";
+import { useTheme } from "next-themes";
 import {
   Navigation,
   Search,
@@ -56,6 +57,7 @@ interface ProductionCustomMapProps {
   initialDestination?: string | { lat: number; lng: number; label?: string };
   initialPlace?: string | { lat: number; lng: number; label?: string };
   initialMode?: TravelMode;
+  className?: string;
 }
 
 interface CustomRouteStep {
@@ -450,6 +452,38 @@ function getPlaceBadgeColor(name: string): string {
   return "#e11d48";
 }
 
+function createUserLocationIcon(headingDeg: number | null): L.DivIcon {
+  const hasHeading =
+    headingDeg !== null && Number.isFinite(headingDeg);
+  const rotation = hasHeading ? headingDeg : 0;
+
+  return L.divIcon({
+    className: "user-location-heading-icon",
+    html: `<div style="position:relative;width:56px;height:56px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+      ${
+        hasHeading
+          ? `<svg width="56" height="56" viewBox="0 0 56 56" style="position:absolute;inset:0;transform:rotate(${rotation.toFixed(
+              1,
+            )}deg);transition:transform 120ms linear;">
+              <defs>
+                <radialGradient id="user-heading-cone" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.55" />
+                  <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+              <path d="M28 28 L13 4 A26 26 0 0 1 43 4 Z" fill="url(#user-heading-cone)" />
+            </svg>`
+          : ""
+      }
+      <span style="position:absolute;width:24px;height:24px;border-radius:9999px;background:rgba(59,130,246,0.22);"></span>
+      <span style="position:relative;width:15px;height:15px;border-radius:9999px;background:#2563eb;border:2.5px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.4);"></span>
+    </div>`,
+    iconSize: [56, 56],
+    iconAnchor: [28, 28],
+    popupAnchor: [0, -14],
+  });
+}
+
 function createPinDropIcon(color = "#e11d48"): L.DivIcon {
   return L.divIcon({
     className: "custom-pindrop-icon",
@@ -469,6 +503,8 @@ function createInlineStreetLabel(
   map: L.Map,
   latlngs: L.LatLng[],
   streetName: string,
+  isDark: boolean,
+  zoom: number,
 ): L.Marker | null {
   if (latlngs.length < 2) return null;
 
@@ -482,7 +518,8 @@ function createInlineStreetLabel(
     }
   }
 
-  if (maxDist < 35) return null;
+  const minSegmentMeters = zoom >= 17 ? 18 : 30;
+  if (maxDist < minSegmentMeters) return null;
 
   const p1 = map.latLngToLayerPoint(latlngs[bestIdx]);
   const p2 = map.latLngToLayerPoint(latlngs[bestIdx + 1]);
@@ -495,9 +532,13 @@ function createInlineStreetLabel(
   if (angle > 90) angle -= 180;
   if (angle < -90) angle += 180;
 
+  const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 10.5 : 9.5;
+  const textColor = isDark ? "#e2e8f0" : "#334155";
+  const haloColor = isDark ? "#0f172a" : "#ffffff";
+
   const icon = L.divIcon({
     className: "inline-street-label-wrapper",
-    html: `<span style="position:absolute;top:0;left:0;white-space:nowrap;font-size:10.5px;font-weight:700;letter-spacing:0.04em;color:#475569;text-shadow:-1.5px -1.5px 0 #ffffff,1.5px -1.5px 0 #ffffff,-1.5px 1.5px 0 #ffffff,1.5px 1.5px 0 #ffffff,0 0 4px #ffffff;user-select:none;transform:translate(-50%,-50%) rotate(${angle.toFixed(
+    html: `<span style="position:absolute;top:0;left:0;white-space:nowrap;font-size:${fontSize}px;font-weight:700;letter-spacing:0.04em;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 0 4px ${haloColor};user-select:none;transform:translate(-50%,-50%) rotate(${angle.toFixed(
       1,
     )}deg);">${streetName}</span>`,
     iconSize: [0, 0],
@@ -632,6 +673,7 @@ const ProductionCustomMap = forwardRef<
     initialDestination,
     initialPlace,
     initialMode,
+    className,
   },
   ref,
 ) {
@@ -642,11 +684,19 @@ const ProductionCustomMap = forwardRef<
   const placeLabelGroupRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
+  const userMarkerRef = useRef<L.Marker | null>(null);
+  const userCoordsRef = useRef<[number, number] | null>(null);
+  const userHeadingRef = useRef<number | null>(null);
+  const geoWatchIdRef = useRef<number | null>(null);
+  const compassActiveRef = useRef(false);
+  const compassCleanupRef = useRef<(() => void) | null>(null);
   const droppedPinRef = useRef<L.Marker | null>(null);
   const hasAppliedInitialQueryRef = useRef(false);
 
   const [resolvedGeoJson, setResolvedGeoJson] =
     useState<GeoJSON.FeatureCollection | null>(geoJsonData ?? null);
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
 
   const [selectedPin, setSelectedPin] = useState<SelectedPinInfo | null>(null);
 
@@ -720,35 +770,144 @@ const ProductionCustomMap = forwardRef<
     setDestinationQuery(ep ? ep.label : "");
   }, []);
 
-  const useCurrentGpsAsOrigin = useCallback(() => {
-    const map = mapRef.current;
-    const userGroup = userLayerRef.current;
-    if (!("geolocation" in navigator)) return;
+  const updateUserLocationMarker = useCallback(
+    (lat: number, lng: number, heading?: number | null) => {
+      const userGroup = userLayerRef.current;
+      if (!userGroup) return;
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        if (map && userGroup) {
-          userGroup.clearLayers();
-          L.circleMarker([latitude, longitude], {
-            radius: 8,
-            color: "#ffffff",
-            weight: 3,
-            fillColor: "#2563eb",
-            fillOpacity: 1,
-          })
-            .bindPopup("You are here")
-            .addTo(userGroup);
+      userCoordsRef.current = [lat, lng];
+      if (heading !== undefined && heading !== null && Number.isFinite(heading)) {
+        userHeadingRef.current = heading;
+      }
+
+      const activeHeading = userHeadingRef.current;
+
+      if (userMarkerRef.current) {
+        userMarkerRef.current.setLatLng([lat, lng]);
+        userMarkerRef.current.setIcon(createUserLocationIcon(activeHeading));
+      } else {
+        userGroup.clearLayers();
+        const marker = L.marker([lat, lng], {
+          icon: createUserLocationIcon(activeHeading),
+          zIndexOffset: 1000,
+        })
+          .bindPopup("You are here")
+          .addTo(userGroup);
+        userMarkerRef.current = marker;
+      }
+    },
+    [],
+  );
+
+  const startCompassTracking = useCallback(() => {
+    if (compassActiveRef.current || typeof window === "undefined") return;
+
+    const attachOrientationListener = () => {
+      if (compassActiveRef.current) return;
+      compassActiveRef.current = true;
+
+      const onOrientation = (event: DeviceOrientationEvent) => {
+        const webkitHeading = (
+          event as DeviceOrientationEvent & { webkitCompassHeading?: number }
+        ).webkitCompassHeading;
+
+        let nextHeading: number | null = null;
+        if (
+          typeof webkitHeading === "number" &&
+          Number.isFinite(webkitHeading)
+        ) {
+          nextHeading = webkitHeading;
+        } else if (typeof event.alpha === "number" && event.alpha !== null) {
+          // alpha is counter-clockwise; convert to clockwise compass degrees
+          nextHeading = (360 - event.alpha) % 360;
         }
-        setOriginWithLabel({
-          lat: latitude,
-          lng: longitude,
-          label: "My Location",
-        });
-      },
-      () => {},
-    );
-  }, [setOriginWithLabel]);
+
+        if (nextHeading !== null) {
+          userHeadingRef.current = nextHeading;
+          if (userMarkerRef.current) {
+            userMarkerRef.current.setIcon(createUserLocationIcon(nextHeading));
+          }
+        }
+      };
+
+      window.addEventListener("deviceorientationabsolute", onOrientation, true);
+      window.addEventListener("deviceorientation", onOrientation, true);
+
+      compassCleanupRef.current = () => {
+        window.removeEventListener(
+          "deviceorientationabsolute",
+          onOrientation,
+          true,
+        );
+        window.removeEventListener("deviceorientation", onOrientation, true);
+        compassActiveRef.current = false;
+      };
+    };
+
+    const DeviceOrient = window.DeviceOrientationEvent as
+      | (typeof DeviceOrientationEvent & {
+          requestPermission?: () => Promise<"granted" | "denied">;
+        })
+      | undefined;
+
+    if (DeviceOrient && typeof DeviceOrient.requestPermission === "function") {
+      DeviceOrient.requestPermission()
+        .then((res) => {
+          if (res === "granted") {
+            attachOrientationListener();
+          }
+        })
+        .catch(() => {});
+    } else {
+      attachOrientationListener();
+    }
+  }, []);
+
+  const startLocationTracking = useCallback(
+    (onPosition?: (lat: number, lng: number) => void) => {
+      if (!("geolocation" in navigator)) return;
+
+      startCompassTracking();
+
+      if (geoWatchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      }
+
+      let hasCalledOnce = false;
+      geoWatchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, heading } = pos.coords;
+          const validHeading =
+            typeof heading === "number" && !Number.isNaN(heading)
+              ? heading
+              : undefined;
+          updateUserLocationMarker(latitude, longitude, validHeading);
+
+          if (!hasCalledOnce) {
+            hasCalledOnce = true;
+            onPosition?.(latitude, longitude);
+          }
+        },
+        () => {},
+        {
+          enableHighAccuracy: true,
+          maximumAge: 3000,
+          timeout: 10000,
+        },
+      );
+    },
+    [startCompassTracking, updateUserLocationMarker],
+  );
+
+  const useCurrentGpsAsOrigin = useCallback(() => {
+    startLocationTracking((latitude, longitude) => {
+      setOriginWithLabel({
+        lat: latitude,
+        lng: longitude,
+        label: "My Location",
+      });
+    });
+  }, [startLocationTracking, setOriginWithLabel]);
 
   // Programmatic navigation & place focus method (used by URL query, props, and ref)
   const triggerNavigationQuery = useCallback(
@@ -895,8 +1054,15 @@ const ProductionCustomMap = forwardRef<
     mapRef.current = map;
 
     return () => {
+      if (geoWatchIdRef.current !== null && "geolocation" in navigator) {
+        navigator.geolocation.clearWatch(geoWatchIdRef.current);
+        geoWatchIdRef.current = null;
+      }
+      compassCleanupRef.current?.();
+      compassCleanupRef.current = null;
       map.remove();
       mapRef.current = null;
+      userMarkerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -919,8 +1085,15 @@ const ProductionCustomMap = forwardRef<
     streetLabelGroup.clearLayers();
     placeLabelGroup.clearLayers();
 
+    const streetCasingLayers: L.Path[] = [];
+    const streetFillLayers: L.Path[] = [];
     const streetPolylines: { layer: L.Polyline; name: string }[] = [];
-    const placeMarkers: { marker: L.Marker; priority: boolean }[] = [];
+    const placeMarkers: {
+      marker: L.Marker;
+      priority: boolean;
+      name: string;
+      badgeColor: string;
+    }[] = [];
 
     resolvedGeoJson.features.forEach((feat) => {
       const props = feat.properties || {};
@@ -936,9 +1109,21 @@ const ProductionCustomMap = forwardRef<
         const landLayer = L.geoJSON(feat, {
           pane: "landPane",
           style: {
-            color: isBeach ? "#fcd34d" : "#bbf7d0",
+            color: isBeach
+              ? isDark
+                ? "#4a4028"
+                : "#fcd34d"
+              : isDark
+                ? "#263244"
+                : "#bbf7d0",
             weight: 1.5,
-            fillColor: isBeach ? "#fef3c7" : "#eef6ec",
+            fillColor: isBeach
+              ? isDark
+                ? "#2a261d"
+                : "#fef3c7"
+              : isDark
+                ? "#18202c"
+                : "#eef6ec",
             fillOpacity: 1,
           },
         }).addTo(geoGroup);
@@ -957,21 +1142,24 @@ const ProductionCustomMap = forwardRef<
       }
 
       if (category === "street" && feat.geometry.type === "LineString") {
-        L.geoJSON(feat, {
+        const casingLayer = L.geoJSON(feat, {
           pane: "streetCasingPane",
           interactive: false,
           style: {
-            color: "#cbd5e1",
+            color: isDark ? "#0f172a" : "#cbd5e1",
             weight: 8,
             lineCap: "round",
             lineJoin: "round",
           },
         }).addTo(geoGroup);
+        casingLayer.eachLayer((sub) =>
+          streetCasingLayers.push(sub as L.Path),
+        );
 
         const streetLayer = L.geoJSON(feat, {
           pane: "streetFillPane",
           style: {
-            color: "#ffffff",
+            color: isDark ? "#3b4758" : "#ffffff",
             weight: 5.5,
             opacity: 1,
             lineCap: "round",
@@ -980,6 +1168,7 @@ const ProductionCustomMap = forwardRef<
         }).addTo(geoGroup);
 
         streetLayer.eachLayer((sub: any) => {
+          streetFillLayers.push(sub as L.Path);
           if (name && !isGenericLabel(name)) {
             streetPolylines.push({ layer: sub as L.Polyline, name });
           }
@@ -1003,10 +1192,22 @@ const ProductionCustomMap = forwardRef<
         const buildingLayer = L.geoJSON(feat, {
           pane: "buildingPane",
           style: {
-            color: isNamed ? "#94a3b8" : "#cbd5e1",
+            color: isNamed
+              ? isDark
+                ? "#3b4f6b"
+                : "#94a3b8"
+              : isDark
+                ? "#2d3a4b"
+                : "#cbd5e1",
             weight: 1,
-            fillColor: isNamed ? "#dbeafe" : "#e2e8f0",
-            fillOpacity: 0.92,
+            fillColor: isNamed
+              ? isDark
+                ? "#253347"
+                : "#dbeafe"
+              : isDark
+                ? "#1f2937"
+                : "#e2e8f0",
+            fillOpacity: 0.94,
           },
         }).addTo(geoGroup);
 
@@ -1046,10 +1247,7 @@ const ProductionCustomMap = forwardRef<
 
         const placeIcon = L.divIcon({
           className: "clean-place-marker",
-          html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
-            <span style="width:11px;height:11px;border-radius:9999px;background:${badgeColor};border:2px solid #ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.35);flex-shrink:0;"></span>
-            <span class="place-label-text" style="font-size:11px;font-weight:700;color:#0f172a;text-shadow:-1.5px -1.5px 0 #fff,1.5px -1.5px 0 #fff,-1.5px 1.5px 0 #fff,1.5px 1.5px 0 #fff,0 1px 3px rgba(255,255,255,0.9);">${name}</span>
-          </div>`,
+          html: "",
           iconSize: [0, 0],
         });
 
@@ -1069,12 +1267,44 @@ const ProductionCustomMap = forwardRef<
           });
         });
 
-        placeMarkers.push({ marker, priority: isPriority });
+        placeMarkers.push({
+          marker,
+          priority: isPriority,
+          name,
+          badgeColor,
+        });
       }
     });
 
+    const buildPlaceIcon = (
+      label: string,
+      badgeColor: string,
+      zoom: number,
+    ) => {
+      const dotSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 9.5;
+      const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 10;
+      const textColor = isDark ? "#f1f5f9" : "#0f172a";
+      const haloColor = isDark ? "#0b1220" : "#ffffff";
+      const dotBorder = isDark ? "#0f172a" : "#ffffff";
+
+      return L.divIcon({
+        className: "clean-place-marker",
+        html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
+          <span style="width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background:${badgeColor};border:2px solid ${dotBorder};box-shadow:0 1px 3px rgba(0,0,0,0.45);flex-shrink:0;"></span>
+          <span class="place-label-text" style="font-size:${fontSize}px;font-weight:700;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 1px 3px ${haloColor};">${label}</span>
+        </div>`,
+        iconSize: [0, 0],
+      });
+    };
+
     const syncZoomLabels = () => {
       const z = map.getZoom();
+
+      // Scale road widths smoothly with zoom
+      const casingWeight = z >= 18 ? 14 : z >= 17 ? 11 : z >= 16 ? 8 : 5.5;
+      const fillWeight = z >= 18 ? 10 : z >= 17 ? 8 : z >= 16 ? 5.5 : 3.5;
+      streetCasingLayers.forEach((l) => l.setStyle({ weight: casingWeight }));
+      streetFillLayers.forEach((l) => l.setStyle({ weight: fillWeight }));
 
       streetLabelGroup.clearLayers();
       if (z >= 15) {
@@ -1091,6 +1321,8 @@ const ProductionCustomMap = forwardRef<
             map,
             layer.getLatLngs() as L.LatLng[],
             name,
+            isDark,
+            z,
           );
           if (marker) {
             streetLabelGroup.addLayer(marker);
@@ -1100,8 +1332,9 @@ const ProductionCustomMap = forwardRef<
       }
 
       placeLabelGroup.clearLayers();
-      placeMarkers.forEach(({ marker, priority }) => {
+      placeMarkers.forEach(({ marker, priority, name, badgeColor }) => {
         if (z >= 16 || (z >= 15 && priority)) {
+          marker.setIcon(buildPlaceIcon(name, badgeColor, z));
           placeLabelGroup.addLayer(marker);
         }
       });
@@ -1113,7 +1346,7 @@ const ProductionCustomMap = forwardRef<
     return () => {
       map.off("zoomend", syncZoomLabels);
     };
-  }, [resolvedGeoJson, placeInspectionPin]);
+  }, [resolvedGeoJson, placeInspectionPin, isDark]);
 
   // Apply URL query parameters (?to=...&from=...&mode=... or ?q=...) or initial props once GeoJSON loads
   useEffect(() => {
@@ -1139,11 +1372,30 @@ const ProductionCustomMap = forwardRef<
       const urlTo = params.get("to") || params.get("destination");
       const urlFrom = params.get("from") || params.get("origin");
       const urlPlace = params.get("q") || params.get("place");
+      const urlLabel = params.get("label")?.trim() || undefined;
       const urlMode = params.get("mode") as TravelMode | null;
 
-      if (urlTo) toParam = urlTo;
+      const withOptionalLabel = (
+        raw: string,
+        label?: string,
+      ): string | { lat: number; lng: number; label?: string } => {
+        if (!label) return raw;
+        const coordMatch = raw
+          .trim()
+          .match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+        if (coordMatch) {
+          const lat = parseFloat(coordMatch[1]);
+          const lng = parseFloat(coordMatch[2]);
+          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+            return { lat, lng, label };
+          }
+        }
+        return raw;
+      };
+
+      if (urlTo) toParam = withOptionalLabel(urlTo, urlLabel);
       if (urlFrom) fromParam = urlFrom;
-      if (urlPlace) placeParam = urlPlace;
+      if (urlPlace) placeParam = withOptionalLabel(urlPlace, urlLabel);
       if (urlMode && ["walking", "cycling", "driving"].includes(urlMode)) {
         modeParam = urlMode;
       }
@@ -1296,22 +1548,9 @@ const ProductionCustomMap = forwardRef<
 
   const handleLocateMe = () => {
     const map = mapRef.current;
-    const userGroup = userLayerRef.current;
-    if (!map || !userGroup || !("geolocation" in navigator)) return;
+    if (!map) return;
 
-    navigator.geolocation.getCurrentPosition((pos) => {
-      const { latitude, longitude } = pos.coords;
-      userGroup.clearLayers();
-      L.circleMarker([latitude, longitude], {
-        radius: 8,
-        color: "#ffffff",
-        weight: 3,
-        fillColor: "#2563eb",
-        fillOpacity: 1,
-      })
-        .bindPopup("You are here")
-        .addTo(userGroup);
-
+    startLocationTracking((latitude, longitude) => {
       map.flyTo([latitude, longitude], 17);
       if (showDirections && !origin) {
         setOriginWithLabel({
@@ -1388,26 +1627,45 @@ const ProductionCustomMap = forwardRef<
   };
 
   return (
-    <div className="relative h-screen w-full bg-[#bae6fd] overflow-hidden select-none">
+    <div
+      className={`relative ${
+        className ?? "h-screen"
+      } w-full bg-[#bae6fd] dark:bg-[#0b1220] overflow-hidden select-none transition-colors`}
+    >
+      <style jsx global>{`
+        .dark .leaflet-control-zoom a {
+          background-color: #18181b !important;
+          color: #f4f4f5 !important;
+          border-color: #27272a !important;
+        }
+        .dark .leaflet-control-zoom a:hover {
+          background-color: #27272a !important;
+        }
+        .dark .clean-hover-tooltip {
+          background-color: #18181b !important;
+          color: #f4f4f5 !important;
+          border-color: #27272a !important;
+        }
+      `}</style>
       <div ref={containerRef} className="h-full w-full z-0" />
 
       {/* Top Search & Action Bar */}
       <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <div className="relative w-full max-w-sm pointer-events-auto">
-          <div className="flex items-center bg-white/95 backdrop-blur rounded-xl shadow-md border border-slate-200 px-3 py-2.5">
-            <Search className="h-4 w-4 text-slate-400 mr-2 shrink-0" />
+          <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 px-3 py-2.5">
+            <Search className="h-4 w-4 text-slate-400 dark:text-zinc-500 mr-2 shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search mosques, cafes, health centre, roads..."
-              className="w-full text-sm text-slate-800 outline-none bg-transparent"
+              className="w-full text-sm text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none bg-transparent"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => handleSearchChange("")}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1415,7 +1673,7 @@ const ProductionCustomMap = forwardRef<
           </div>
 
           {searchResults.length > 0 && (
-            <ul className="mt-1.5 bg-white rounded-xl shadow-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+            <ul className="mt-1.5 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 overflow-hidden">
               {searchResults.map((item) => (
                 <li key={item.id}>
                   <button
@@ -1432,13 +1690,13 @@ const ProductionCustomMap = forwardRef<
                         lng: item.lng,
                       });
                     }}
-                    className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-50 flex items-center justify-between"
+                    className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-zinc-800/80 flex items-center justify-between"
                   >
-                    <span className="flex items-center gap-2 font-semibold text-slate-800">
-                      <MapPin className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                    <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-zinc-100">
+                      <MapPin className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                       {item.name}
                     </span>
-                    <span className="text-[10px] uppercase font-medium text-slate-400">
+                    <span className="text-[10px] uppercase font-medium text-slate-400 dark:text-zinc-500">
                       {item.category}
                     </span>
                   </button>
@@ -1452,9 +1710,9 @@ const ProductionCustomMap = forwardRef<
           <button
             type="button"
             onClick={handleLocateMe}
-            className="flex items-center gap-1.5 bg-white/95 hover:bg-white text-slate-800 px-3.5 py-2.5 rounded-xl shadow-md border border-slate-200 text-xs font-semibold transition"
+            className="flex items-center gap-1.5 bg-white/95 hover:bg-white dark:bg-zinc-900/95 dark:hover:bg-zinc-900 text-slate-800 dark:text-zinc-100 px-3.5 py-2.5 rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 text-xs font-semibold transition"
           >
-            <LocateFixed className="h-4 w-4 text-blue-600" />
+            <LocateFixed className="h-4 w-4 text-blue-600 dark:text-blue-400" />
             My Location
           </button>
 
@@ -1464,7 +1722,7 @@ const ProductionCustomMap = forwardRef<
             className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl shadow-md border text-xs font-semibold transition ${
               showDirections
                 ? "bg-blue-600 text-white border-blue-600"
-                : "bg-white/95 hover:bg-white text-slate-800 border-slate-200"
+                : "bg-white/95 hover:bg-white dark:bg-zinc-900/95 dark:hover:bg-zinc-900 text-slate-800 dark:text-zinc-100 border-slate-200 dark:border-zinc-800"
             }`}
           >
             <Navigation className="h-4 w-4" />
@@ -1475,27 +1733,27 @@ const ProductionCustomMap = forwardRef<
 
       {/* Bottom Pin-Drop Information & Navigation Card */}
       {selectedPin && (
-        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-4">
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
-              <div className="h-10 w-10 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center shrink-0 mt-0.5">
-                <MapPin className="h-5 w-5 text-rose-600" />
+              <div className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 dark:border-rose-900/60 flex items-center justify-center shrink-0 mt-0.5">
+                <MapPin className="h-5 w-5 text-rose-600 dark:text-rose-400" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-slate-900 truncate">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
                     {selectedPin.name}
                   </h3>
-                  <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
+                  <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 shrink-0">
                     {selectedPin.category}
                   </span>
                 </div>
                 {selectedPin.description && (
-                  <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 line-clamp-2">
                     {selectedPin.description}
                   </p>
                 )}
-                <p className="text-[11px] font-mono text-slate-400 mt-1">
+                <p className="text-[11px] font-mono text-slate-400 dark:text-zinc-500 mt-1">
                   {selectedPin.lat.toFixed(5)}, {selectedPin.lng.toFixed(5)}
                 </p>
               </div>
@@ -1504,14 +1762,14 @@ const ProductionCustomMap = forwardRef<
             <button
               type="button"
               onClick={clearInspectionPin}
-              className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+              className="p-1 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800"
               title="Close pin"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2">
+          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-zinc-800 flex items-center gap-2">
             <button
               type="button"
               onClick={navigateToSelectedPin}
@@ -1523,9 +1781,9 @@ const ProductionCustomMap = forwardRef<
             <button
               type="button"
               onClick={setSelectedPinAsStart}
-              className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 py-2 px-3 rounded-xl text-xs font-semibold transition"
+              className="flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-100 py-2 px-3 rounded-xl text-xs font-semibold transition"
             >
-              <Flag className="h-3.5 w-3.5 text-emerald-600" />
+              <Flag className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               Set as Start
             </button>
           </div>
@@ -1534,10 +1792,10 @@ const ProductionCustomMap = forwardRef<
 
       {/* Directions Drawer with Searchable Start & Destination Queries */}
       {showDirections && (
-        <div className="absolute top-16 right-3 z-[1000] w-80 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-visible">
-          <div className="p-3 bg-slate-50 border-b border-slate-200 rounded-t-2xl flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Compass className="h-4 w-4 text-blue-600" />
+        <div className="absolute top-16 right-3 z-[1000] w-80 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-800 overflow-visible">
+          <div className="p-3 bg-slate-50 dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 rounded-t-2xl flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+              <Compass className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               Island Navigation
             </span>
             <div className="flex items-center gap-1">
@@ -1545,7 +1803,7 @@ const ProductionCustomMap = forwardRef<
                 <button
                   type="button"
                   onClick={handleSwapEndpoints}
-                  className="p-1 text-slate-500 hover:text-blue-600 rounded-lg hover:bg-slate-200/60"
+                  className="p-1 text-slate-500 hover:text-blue-600 dark:text-zinc-400 dark:hover:text-blue-400 rounded-lg hover:bg-slate-200/60 dark:hover:bg-zinc-800"
                   title="Swap start and destination"
                 >
                   <ArrowUpDown className="h-3.5 w-3.5" />
@@ -1554,7 +1812,7 @@ const ProductionCustomMap = forwardRef<
               <button
                 type="button"
                 onClick={() => setShowDirections(false)}
-                className="p-1 text-slate-400 hover:text-slate-600"
+                className="p-1 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1562,7 +1820,7 @@ const ProductionCustomMap = forwardRef<
           </div>
 
           <div className="p-3 space-y-2.5 text-xs">
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+            <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-zinc-800 p-1 rounded-xl">
               {(
                 [
                   { id: "walking", label: "Walk", icon: Footprints },
@@ -1576,8 +1834,8 @@ const ProductionCustomMap = forwardRef<
                   onClick={() => setTravelMode(id)}
                   className={`flex items-center justify-center gap-1 py-1.5 rounded-lg font-semibold transition ${
                     travelMode === id
-                      ? "bg-white text-blue-600 shadow-sm"
-                      : "text-slate-600"
+                      ? "bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 shadow-sm"
+                      : "text-slate-600 dark:text-zinc-400"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -1589,14 +1847,14 @@ const ProductionCustomMap = forwardRef<
             {/* START QUERY INPUT */}
             <div className="relative">
               <div className="flex justify-between mb-1">
-                <span className="text-[11px] font-bold text-slate-500">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400">
                   START
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={useCurrentGpsAsOrigin}
-                    className="text-[11px] text-emerald-600 hover:underline font-semibold"
+                    className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline font-semibold"
                   >
                     Use GPS
                   </button>
@@ -1605,7 +1863,7 @@ const ProductionCustomMap = forwardRef<
                     onClick={() =>
                       setPickMode(pickMode === "origin" ? "none" : "origin")
                     }
-                    className="text-[11px] text-blue-600 hover:underline font-semibold"
+                    className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                   >
                     {pickMode === "origin" ? "Tap map..." : "Pick on Map"}
                   </button>
@@ -1613,7 +1871,7 @@ const ProductionCustomMap = forwardRef<
               </div>
               <form
                 onSubmit={(e) => handleEndpointInputSubmit(e, "origin")}
-                className="flex items-center bg-slate-50 border border-slate-200 focus-within:border-blue-500 rounded-xl px-2.5 py-1.5"
+                className="flex items-center bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 focus-within:border-blue-500 rounded-xl px-2.5 py-1.5"
               >
                 <input
                   type="text"
@@ -1628,7 +1886,7 @@ const ProductionCustomMap = forwardRef<
                     handleEndpointInputChange("origin", e.target.value)
                   }
                   placeholder="Search start place, road, or lat,lng..."
-                  className="w-full bg-transparent text-slate-800 font-medium outline-none"
+                  className="w-full bg-transparent text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium outline-none"
                 />
                 {originQuery && (
                   <button
@@ -1637,7 +1895,7 @@ const ProductionCustomMap = forwardRef<
                       setOriginWithLabel(null);
                       setFieldSuggestions([]);
                     }}
-                    className="text-slate-400 hover:text-slate-600 ml-1"
+                    className="text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 ml-1"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1645,7 +1903,7 @@ const ProductionCustomMap = forwardRef<
               </form>
 
               {activeField === "origin" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white rounded-xl shadow-xl border border-slate-200 divide-y divide-slate-100 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button
@@ -1659,12 +1917,12 @@ const ProductionCustomMap = forwardRef<
                           setActiveField("none");
                           setFieldSuggestions([]);
                         }}
-                        className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between"
+                        className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-zinc-800 flex items-center justify-between"
                       >
-                        <span className="font-semibold text-slate-800 truncate pr-2">
+                        <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate pr-2">
                           {item.name}
                         </span>
-                        <span className="text-[10px] uppercase text-slate-400 shrink-0">
+                        <span className="text-[10px] uppercase text-slate-400 dark:text-zinc-500 shrink-0">
                           {item.category}
                         </span>
                       </button>
@@ -1677,7 +1935,7 @@ const ProductionCustomMap = forwardRef<
             {/* DESTINATION QUERY INPUT */}
             <div className="relative">
               <div className="flex justify-between mb-1">
-                <span className="text-[11px] font-bold text-slate-500">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400">
                   DESTINATION
                 </span>
                 <button
@@ -1687,14 +1945,14 @@ const ProductionCustomMap = forwardRef<
                       pickMode === "destination" ? "none" : "destination",
                     )
                   }
-                  className="text-[11px] text-blue-600 hover:underline font-semibold"
+                  className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                 >
                   {pickMode === "destination" ? "Tap map..." : "Pick on Map"}
                 </button>
               </div>
               <form
                 onSubmit={(e) => handleEndpointInputSubmit(e, "destination")}
-                className="flex items-center bg-slate-50 border border-slate-200 focus-within:border-blue-500 rounded-xl px-2.5 py-1.5"
+                className="flex items-center bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 focus-within:border-blue-500 rounded-xl px-2.5 py-1.5"
               >
                 <input
                   type="text"
@@ -1709,7 +1967,7 @@ const ProductionCustomMap = forwardRef<
                     handleEndpointInputChange("destination", e.target.value)
                   }
                   placeholder="Search destination or lat,lng..."
-                  className="w-full bg-transparent text-slate-800 font-medium outline-none"
+                  className="w-full bg-transparent text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 font-medium outline-none"
                 />
                 {destinationQuery && (
                   <button
@@ -1718,7 +1976,7 @@ const ProductionCustomMap = forwardRef<
                       setDestinationWithLabel(null);
                       setFieldSuggestions([]);
                     }}
-                    className="text-slate-400 hover:text-slate-600 ml-1"
+                    className="text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 ml-1"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1726,7 +1984,7 @@ const ProductionCustomMap = forwardRef<
               </form>
 
               {activeField === "destination" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white rounded-xl shadow-xl border border-slate-200 divide-y divide-slate-100 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button
@@ -1740,12 +1998,12 @@ const ProductionCustomMap = forwardRef<
                           setActiveField("none");
                           setFieldSuggestions([]);
                         }}
-                        className="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between"
+                        className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-zinc-800 flex items-center justify-between"
                       >
-                        <span className="font-semibold text-slate-800 truncate pr-2">
+                        <span className="font-semibold text-slate-800 dark:text-zinc-100 truncate pr-2">
                           {item.name}
                         </span>
-                        <span className="text-[10px] uppercase text-slate-400 shrink-0">
+                        <span className="text-[10px] uppercase text-slate-400 dark:text-zinc-500 shrink-0">
                           {item.category}
                         </span>
                       </button>
@@ -1763,23 +2021,23 @@ const ProductionCustomMap = forwardRef<
                   setDestinationWithLabel(null);
                   setFieldSuggestions([]);
                 }}
-                className="w-full py-1.5 text-slate-500 hover:text-red-600 border border-slate-200 rounded-xl font-medium"
+                className="w-full py-1.5 text-slate-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 border border-slate-200 dark:border-zinc-800 rounded-xl font-medium"
               >
                 Clear Route
               </button>
             )}
 
             {routeError && (
-              <p className="text-red-600 bg-red-50 p-2.5 rounded-xl font-medium">
+              <p className="text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 p-2.5 rounded-xl font-medium">
                 {routeError}
               </p>
             )}
 
             {routeResult && (
-              <div className="pt-2 border-t border-slate-200 space-y-2">
-                <div className="flex justify-between bg-blue-50 text-blue-950 px-3 py-2.5 rounded-xl">
+              <div className="pt-2 border-t border-slate-200 dark:border-zinc-800 space-y-2">
+                <div className="flex justify-between bg-blue-50 dark:bg-blue-950/50 text-blue-950 dark:text-blue-100 px-3 py-2.5 rounded-xl">
                   <div>
-                    <span className="text-[10px] font-bold text-blue-700 block">
+                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 block">
                       EST. TIME
                     </span>
                     <strong className="text-sm">
@@ -1791,7 +2049,7 @@ const ProductionCustomMap = forwardRef<
                     </strong>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] font-bold text-blue-700 block">
+                    <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 block">
                       DISTANCE
                     </span>
                     <strong className="text-sm">
@@ -1804,15 +2062,15 @@ const ProductionCustomMap = forwardRef<
                   {routeResult.steps.map((s, idx) => (
                     <div
                       key={idx}
-                      className="flex items-start gap-2 p-2 bg-slate-50 rounded-xl border border-slate-100"
+                      className="flex items-start gap-2 p-2 bg-slate-50 dark:bg-zinc-800/60 rounded-xl border border-slate-100 dark:border-zinc-800"
                     >
-                      <CornerUpRight className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+                      <CornerUpRight className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                       <div>
-                        <p className="text-slate-800 font-medium">
+                        <p className="text-slate-800 dark:text-zinc-200 font-medium">
                           {s.instruction}
                         </p>
                         {s.distance > 0 && (
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-[10px] text-slate-400 dark:text-zinc-500">
                             {s.distance} m
                           </span>
                         )}

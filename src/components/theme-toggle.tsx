@@ -1,39 +1,39 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "./ui/button";
-import { useState } from "react";
 
 export function ThemeChanger() {
-  const { theme, setTheme } = useTheme();
-  const [currentTheme, setCurrentTheme] = useState(theme || "system")
+  const { theme = "system", setTheme } = useTheme();
 
   return (
-    <div className="inline-flex gap-2 items-center rounded-xl border bg-background  shadow-sm">
+    <div className="inline-flex gap-1 items-center rounded-xl border bg-background p-1 shadow-sm">
       <Button
-      size="xs"
-        onClick={() => {
-          setTheme("light")
-          setCurrentTheme("light")
-        }}
-       variant={`${currentTheme !== "dark" ? "default" : "outline"}`}
+        size="xs"
+        onClick={() => setTheme("light")}
+        variant={theme === "light" ? "default" : "ghost"}
       >
-        <Sun className="h-4 w-4" />
+        <Sun className="h-3.5 w-3.5" />
         Light
       </Button>
 
       <Button
-      size="xs"
-      variant={`${currentTheme === "dark" ? "default" : "outline"}`}
-        onClick={() => {
-          setTheme("dark")
-           setCurrentTheme("dark")
-        }}
-        className={` ${currentTheme === "dark" ? "bg-primary text-primary-foreground scale-95" : ""}`}
+        size="xs"
+        onClick={() => setTheme("dark")}
+        variant={theme === "dark" ? "default" : "ghost"}
       >
-        <Moon className="h-4 w-4" />
+        <Moon className="h-3.5 w-3.5" />
         Dark
+      </Button>
+
+      <Button
+        size="xs"
+        onClick={() => setTheme("system")}
+        variant={theme === "system" ? "default" : "ghost"}
+      >
+        <Monitor className="h-3.5 w-3.5" />
+        System
       </Button>
     </div>
   );

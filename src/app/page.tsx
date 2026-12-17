@@ -1,19 +1,17 @@
-import ChatUi from "@/components/chat-ui";
+import HomeTabs from "@/components/home-tabs";
 import { Suspense } from "react";
 import { getActiveNotices } from "./action";
 
-type Props = {};
-
-const Chat = async (props: Props) => {
+const Chat = async () => {
   "use cache";
 
   const notices = await getActiveNotices();
-  return <ChatUi notices={notices} />;
+  return <HomeTabs notices={notices} />;
 };
 
-const page = async (props: Props) => {
+const page = async () => {
   return (
-    <Suspense fallback={<ChatUi notices={[]} />}>
+    <Suspense fallback={<HomeTabs notices={[]} />}>
       <Chat />
     </Suspense>
   );

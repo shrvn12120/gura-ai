@@ -14,6 +14,7 @@ export default function HomePage() {
       geoJsonUrl="/api/osm/map-data"
       defaultCenter={[3.9011, 73.4682]}
       defaultZoom={16}
+      syncUrlQuery={true}
     />
   );
 }
