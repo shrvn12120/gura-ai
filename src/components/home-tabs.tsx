@@ -44,7 +44,7 @@ function parseCoordinateOrQuery(
 }
 
 export default function HomeTabs({ notices }: HomeTabsProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("map");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("chat");
   const [mapTarget, setMapTarget] = useState<MapTarget>({ key: 0 });
 
   const handleMapLinkClick = useCallback((href: string) => {

@@ -2231,7 +2231,7 @@ useEffect(() => {
       <div ref={containerRef} className="h-full w-full z-0" />
 
       {/* Top Search, Turn-by-Turn Banner & Action Bar */}
-      <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+      <div className="absolute top-3 left-3 right-3 z-1000 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <div className="flex flex-col gap-2 w-full max-w-sm pointer-events-auto">
           <div className="relative w-full">
             <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 px-3 py-2.5">
@@ -2433,7 +2433,7 @@ useEffect(() => {
       </div>
       {/* Bottom Pin-Drop Information & Navigation Card */}
       {selectedPin && (
-        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4">
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-1000 w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
               <div className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 dark:border-rose-900/60 flex items-center justify-center shrink-0 mt-0.5">
@@ -2492,7 +2492,7 @@ useEffect(() => {
 
       {/* Directions Drawer with Searchable Start & Destination Queries */}
       {showDirections && (
-        <div className="absolute top-16 right-3 z-[1000] w-80 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-800 overflow-visible">
+        <div className="absolute top-16 right-3 z-1000 w-80 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-800 overflow-visible">
           <div className="p-3 bg-slate-50 dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 rounded-t-2xl flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
               <Compass className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -2603,7 +2603,7 @@ useEffect(() => {
               </form>
 
               {activeField === "origin" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-1100 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button
@@ -2684,7 +2684,7 @@ useEffect(() => {
               </form>
 
               {activeField === "destination" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-1100 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button

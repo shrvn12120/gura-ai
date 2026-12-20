@@ -4,7 +4,7 @@ declare global {
   var __pgPool: Pool | undefined;
 }
 
-const connectionString = process.env.PG_DATABASE_URL //process.env.NODE_ENV === "development"?process.env.PG_LOCAL:process.env.PG_DATABASE_URL;
+const connectionString = process.env.NODE_ENV === "development"?process.env.PG_LOCAL:process.env.PG_DATABASE_URL;
 
 if (!connectionString) {
   throw new Error("Missing PG_DATABASE_URL environment variable.");
