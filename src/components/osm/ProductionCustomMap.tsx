@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useImperativeHandle,
   forwardRef,
+  useMemo,
 } from "react";
 import L from "leaflet";
 import { useTheme } from "next-themes";
@@ -23,9 +24,14 @@ import {
   Compass,
   Flag,
   ArrowUpDown,
+  Lock,
+  Unlock,
+  CheckCircle2,
+  Play,
 } from "lucide-react";
 
 export type TravelMode = "walking" | "cycling" | "driving";
+export type MapStyleMode = "vector" | "satellite" | "hybrid";
 
 export interface RouteEndpoint {
   lat: number;
@@ -50,9 +56,8 @@ interface ProductionCustomMapProps {
   geoJsonData?: GeoJSON.FeatureCollection;
   defaultCenter?: [number, number];
   defaultZoom?: number;
-  /** Enable reading ?to=...&from=...&mode=...&q=... from window.location.search */
+  defaultMapStyle?: MapStyleMode;
   syncUrlQuery?: boolean;
-  /** Optional programmatic initial route or focus queries */
   initialOrigin?: string | { lat: number; lng: number; label?: string };
   initialDestination?: string | { lat: number; lng: number; label?: string };
   initialPlace?: string | { lat: number; lng: number; label?: string };
@@ -64,15 +69,32 @@ interface CustomRouteStep {
   instruction: string;
   distance: number;
   streetName: string;
+  /** Cumulative meters along streetCoordinates where this step starts */
+  startOffsetMeters: number;
+  /** Cumulative meters along streetCoordinates where this step ends */
+  endOffsetMeters: number;
 }
 
 interface CustomRouteResult {
   streetCoordinates: [number, number][];
+  /** Cumulative distance in meters at each vertex of streetCoordinates */
+  cumulativeVertexMeters: number[];
   originSnap: [number, number];
   destinationSnap: [number, number];
   distanceMeters: number;
   durationSeconds: number;
   steps: CustomRouteStep[];
+}
+
+interface LiveProgressState {
+  snappedPoint: [number, number];
+  completedCoords: [number, number][];
+  remainingCoords: [number, number][];
+  remainingDistanceMeters: number;
+  remainingDurationSeconds: number;
+  activeStepIndex: number;
+  distanceToNextTurnMeters: number;
+  arrived: boolean;
 }
 
 interface SelectedPinInfo {
@@ -173,6 +195,10 @@ function bearingDeg(a: [number, number], b: [number, number]): number {
     Math.cos(lat1) * Math.sin(lat2) -
     Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function getSpeedMps(mode: TravelMode): number {
+  return mode === "driving" ? 8.3 : mode === "cycling" ? 4.2 : 1.4;
 }
 
 function computeCustomRoute(
@@ -351,9 +377,11 @@ function computeCustomRoute(
 
   const streetCoords: [number, number][] = pathKeys.map((k) => nodes.get(k)!);
 
+  const cumulativeVertexMeters: number[] = [0];
   let streetMeters = 0;
   for (let i = 0; i < streetCoords.length - 1; i++) {
     streetMeters += haversineMeters(streetCoords[i], streetCoords[i + 1]);
+    cumulativeVertexMeters.push(streetMeters);
   }
   const connectorMeters =
     haversineMeters(originPt, originSnap) +
@@ -364,6 +392,7 @@ function computeCustomRoute(
   if (pathKeys.length >= 2) {
     let currentRoad = edgeNames[0] || "Road";
     let segmentDist = 0;
+    let stepStartOffset = 0;
 
     for (let i = 0; i < pathKeys.length - 1; i++) {
       const pA = nodes.get(pathKeys[i])!;
@@ -374,6 +403,7 @@ function computeCustomRoute(
       if (i === 0) {
         segmentDist = d;
         currentRoad = road;
+        stepStartOffset = 0;
       } else if (road === currentRoad) {
         segmentDist += d;
       } else {
@@ -394,7 +424,10 @@ function computeCustomRoute(
               : `${turnDir} onto ${road}`,
           distance: Math.round(segmentDist),
           streetName: currentRoad,
+          startOffsetMeters: stepStartOffset,
+          endOffsetMeters: stepStartOffset + segmentDist,
         });
+        stepStartOffset += segmentDist;
         currentRoad = road;
         segmentDist = d;
       }
@@ -407,6 +440,8 @@ function computeCustomRoute(
           : `Continue on ${currentRoad}`,
       distance: Math.round(segmentDist),
       streetName: currentRoad,
+      startOffsetMeters: stepStartOffset,
+      endOffsetMeters: stepStartOffset + segmentDist,
     });
   }
 
@@ -414,16 +449,149 @@ function computeCustomRoute(
     instruction: "Arrive at destination",
     distance: 0,
     streetName: "",
+    startOffsetMeters: streetMeters,
+    endOffsetMeters: streetMeters,
   });
 
-  const speedMps = mode === "driving" ? 8.3 : mode === "cycling" ? 4.2 : 1.4;
+  const speedMps = getSpeedMps(mode);
   return {
     streetCoordinates: streetCoords,
+    cumulativeVertexMeters,
     originSnap,
     destinationSnap,
     distanceMeters: Math.round(totalMeters),
     durationSeconds: Math.round(totalMeters / speedMps),
     steps,
+  };
+}
+
+/**
+ * Projects user's live GPS onto the computed street route, trims completed geometry behind
+ * the user, and resolves active turn step + live distance to the upcoming turn.
+ */
+function computeLiveRouteProgress(
+  route: CustomRouteResult,
+  userCoords: [number, number],
+  destination: RouteEndpoint,
+  mode: TravelMode,
+): LiveProgressState | null {
+  const coords = route.streetCoordinates;
+  if (coords.length === 0) return null;
+
+  const directDistToDest = haversineMeters(userCoords, [
+    destination.lat,
+    destination.lng,
+  ]);
+  const arrived = directDistToDest <= 15;
+
+  if (coords.length === 1) {
+    return {
+      snappedPoint: coords[0],
+      completedCoords: [],
+      remainingCoords: coords,
+      remainingDistanceMeters: Math.round(directDistToDest),
+      remainingDurationSeconds: Math.round(
+        directDistToDest / getSpeedMps(mode),
+      ),
+      activeStepIndex: arrived ? Math.max(0, route.steps.length - 1) : 0,
+      distanceToNextTurnMeters: Math.round(directDistToDest),
+      arrived,
+    };
+  }
+
+  let bestSegIdx = 0;
+  let bestProj: { point: [number, number]; t: number; dist: number } = {
+    point: coords[0],
+    t: 0,
+    dist: Infinity,
+  };
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    const proj = projectPointOnSegment(userCoords, coords[i], coords[i + 1]);
+    if (proj.dist < bestProj.dist) {
+      bestProj = proj;
+      bestSegIdx = i;
+    }
+  }
+
+  // If user is more than 65m off the route network, do not trim the street line prematurely
+  if (bestProj.dist > 65) {
+    return null;
+  }
+
+  const segLength = haversineMeters(
+    coords[bestSegIdx],
+    coords[bestSegIdx + 1],
+  );
+  const traveledStreetMeters =
+    route.cumulativeVertexMeters[bestSegIdx] + bestProj.t * segLength;
+  const totalStreetMeters =
+    route.cumulativeVertexMeters[route.cumulativeVertexMeters.length - 1] || 0;
+
+  const remainingStreetMeters = Math.max(
+    0,
+    totalStreetMeters - traveledStreetMeters,
+  );
+  const destConnectorMeters = haversineMeters(route.destinationSnap, [
+    destination.lat,
+    destination.lng,
+  ]);
+  const remainingTotalMeters = arrived
+    ? 0
+    : Math.round(remainingStreetMeters + destConnectorMeters);
+
+  // Split polyline at bestProj.point into completed (behind) and remaining (ahead)
+  const completedCoords: [number, number][] = [
+    ...coords.slice(0, bestSegIdx + 1),
+    bestProj.point,
+  ];
+  const remainingCoords: [number, number][] = [
+    bestProj.point,
+    ...coords.slice(bestSegIdx + 1),
+  ];
+
+  // Determine current step index from traveledStreetMeters
+  let activeStepIndex = 0;
+  if (arrived) {
+    activeStepIndex = Math.max(0, route.steps.length - 1);
+  } else {
+    for (let i = 0; i < route.steps.length; i++) {
+      const st = route.steps[i];
+      if (
+        traveledStreetMeters >= st.startOffsetMeters - 3 &&
+        traveledStreetMeters <= st.endOffsetMeters + 2
+      ) {
+        activeStepIndex = i;
+        break;
+      }
+      if (traveledStreetMeters > st.endOffsetMeters) {
+        activeStepIndex = Math.min(route.steps.length - 1, i + 1);
+      }
+    }
+  }
+
+  const activeStep = route.steps[activeStepIndex];
+  const distanceToNextTurnMeters = arrived
+    ? 0
+    : Math.max(
+        0,
+        Math.round(
+          (activeStep?.endOffsetMeters ?? totalStreetMeters) -
+            traveledStreetMeters,
+        ),
+      );
+
+  return {
+    snappedPoint: bestProj.point,
+    completedCoords,
+    remainingCoords,
+    remainingDistanceMeters: remainingTotalMeters,
+    remainingDurationSeconds: Math.round(
+      remainingTotalMeters / getSpeedMps(mode),
+    ),
+    activeStepIndex,
+    distanceToNextTurnMeters,
+    arrived,
   };
 }
 
@@ -453,8 +621,7 @@ function getPlaceBadgeColor(name: string): string {
 }
 
 function createUserLocationIcon(headingDeg: number | null): L.DivIcon {
-  const hasHeading =
-    headingDeg !== null && Number.isFinite(headingDeg);
+  const hasHeading = headingDeg !== null && Number.isFinite(headingDeg);
   const rotation = hasHeading ? headingDeg : 0;
 
   return L.divIcon({
@@ -487,7 +654,7 @@ function createUserLocationIcon(headingDeg: number | null): L.DivIcon {
 function createPinDropIcon(color = "#e11d48"): L.DivIcon {
   return L.divIcon({
     className: "custom-pindrop-icon",
-    html: `<div style="position:relative;width:28px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 3px 5px rgba(15,23,42,0.35));">
+    html: `<div style="position:relative;width:18px;height:36px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 3px 5px rgba(15,23,42,0.35));">
       <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M14 0C6.268 0 0 6.268 0 14C0 24.5 14 36 14 36C14 36 28 24.5 28 14C28 6.268 21.732 0 14 0Z" fill="${color}"/>
         <circle cx="14" cy="13" r="5.5" fill="#ffffff"/>
@@ -503,7 +670,7 @@ function createInlineStreetLabel(
   map: L.Map,
   latlngs: L.LatLng[],
   streetName: string,
-  isDark: boolean,
+  useDarkHalo: boolean,
   zoom: number,
 ): L.Marker | null {
   if (latlngs.length < 2) return null;
@@ -533,8 +700,8 @@ function createInlineStreetLabel(
   if (angle < -90) angle += 180;
 
   const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 10.5 : 9.5;
-  const textColor = isDark ? "#e2e8f0" : "#334155";
-  const haloColor = isDark ? "#0f172a" : "#ffffff";
+  const textColor = useDarkHalo ? "#f8fafc" : "#334155";
+  const haloColor = useDarkHalo ? "#090d16" : "#ffffff";
 
   const icon = L.divIcon({
     className: "inline-street-label-wrapper",
@@ -627,7 +794,6 @@ function resolveEndpointQuery(
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Support "lat,lng" coordinate queries (e.g. "3.9012, 73.4685")
   const coordMatch = trimmed.match(
     /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/,
   );
@@ -643,7 +809,6 @@ function resolveEndpointQuery(
     }
   }
 
-  // Match against GeoJSON features by name/description
   const matches = queryFeatures(geoJson, trimmed, 1);
   if (matches.length > 0) {
     const best = matches[0];
@@ -668,6 +833,7 @@ const ProductionCustomMap = forwardRef<
     geoJsonData,
     defaultCenter = [3.9011, 73.4682],
     defaultZoom = 16,
+    defaultMapStyle = "vector",
     syncUrlQuery = true,
     initialOrigin,
     initialDestination,
@@ -679,26 +845,66 @@ const ProductionCustomMap = forwardRef<
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const hybridOverlayRef = useRef<L.TileLayer | null>(null);
   const geoLayerRef = useRef<L.LayerGroup | null>(null);
   const streetLabelGroupRef = useRef<L.LayerGroup | null>(null);
   const placeLabelGroupRef = useRef<L.LayerGroup | null>(null);
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
   const userMarkerRef = useRef<L.Marker | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
   const userCoordsRef = useRef<[number, number] | null>(null);
+  const userAccuracyRef = useRef<number | null>(null);
   const userHeadingRef = useRef<number | null>(null);
   const geoWatchIdRef = useRef<number | null>(null);
   const compassActiveRef = useRef(false);
   const compassCleanupRef = useRef<(() => void) | null>(null);
   const droppedPinRef = useRef<L.Marker | null>(null);
   const hasAppliedInitialQueryRef = useRef(false);
+  const hasFittedRouteKeyRef = useRef<string | null>(null);
 
   const [resolvedGeoJson, setResolvedGeoJson] =
     useState<GeoJSON.FeatureCollection | null>(geoJsonData ?? null);
+  const [mapStyle, setMapStyle] = useState<MapStyleMode>(defaultMapStyle);
+  const [followMe, setFollowMe] = useState(false);
+  const followMeRef = useRef(false);
+
+  const [liveUserCoords, setLiveUserCoords] = useState<[number, number] | null>(
+    null,
+  );
+  const [isLiveNavActive, setIsLiveNavActive] = useState(false);
+
+  useEffect(() => {
+    followMeRef.current = followMe;
+  }, [followMe]);
+
   const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  const [isDark, setIsDark] = useState(false);
+
+  useEffect(() => {
+    const checkDark = () => {
+      const htmlHasDark =
+        typeof document !== "undefined" &&
+        document.documentElement.classList.contains("dark");
+      setIsDark(resolvedTheme === "dark" || htmlHasDark);
+    };
+
+    checkDark();
+
+    const observer = new MutationObserver(checkDark);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
+    return () => observer.disconnect();
+  }, [resolvedTheme]);
 
   const [selectedPin, setSelectedPin] = useState<SelectedPinInfo | null>(null);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const [hasUserLocation, setHasUserLocation] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
@@ -707,7 +913,6 @@ const ProductionCustomMap = forwardRef<
   const [origin, setOrigin] = useState<RouteEndpoint | null>(null);
   const [destination, setDestination] = useState<RouteEndpoint | null>(null);
 
-  // Searchable text inputs inside the Directions drawer
   const [originQuery, setOriginQuery] = useState("");
   const [destinationQuery, setDestinationQuery] = useState("");
   const [activeField, setActiveField] = useState<
@@ -763,37 +968,77 @@ const ProductionCustomMap = forwardRef<
   const setOriginWithLabel = useCallback((ep: RouteEndpoint | null) => {
     setOrigin(ep);
     setOriginQuery(ep ? ep.label : "");
+    if (!ep) setIsLiveNavActive(false);
   }, []);
 
   const setDestinationWithLabel = useCallback((ep: RouteEndpoint | null) => {
     setDestination(ep);
     setDestinationQuery(ep ? ep.label : "");
+    if (!ep) setIsLiveNavActive(false);
   }, []);
 
   const updateUserLocationMarker = useCallback(
-    (lat: number, lng: number, heading?: number | null) => {
+    (
+      lat: number,
+      lng: number,
+      heading?: number | null,
+      accuracy?: number | null,
+    ) => {
       const userGroup = userLayerRef.current;
+      const map = mapRef.current;
       if (!userGroup) return;
 
       userCoordsRef.current = [lat, lng];
+      setLiveUserCoords([lat, lng]);
+      setHasUserLocation(true);
+
       if (heading !== undefined && heading !== null && Number.isFinite(heading)) {
         userHeadingRef.current = heading;
       }
+      if (
+        accuracy !== undefined &&
+        accuracy !== null &&
+        Number.isFinite(accuracy) &&
+        accuracy > 0
+      ) {
+        userAccuracyRef.current = accuracy;
+      }
 
       const activeHeading = userHeadingRef.current;
+      const activeAccuracy = userAccuracyRef.current ?? 15;
+
+      if (accuracyCircleRef.current) {
+        accuracyCircleRef.current.setLatLng([lat, lng]);
+        accuracyCircleRef.current.setRadius(activeAccuracy);
+      } else {
+        accuracyCircleRef.current = L.circle([lat, lng], {
+          radius: activeAccuracy,
+          color: "#3b82f6",
+          weight: 1.5,
+          opacity: 0.55,
+          fillColor: "#3b82f6",
+          fillOpacity: 0.14,
+          interactive: false,
+        }).addTo(userGroup);
+      }
 
       if (userMarkerRef.current) {
         userMarkerRef.current.setLatLng([lat, lng]);
         userMarkerRef.current.setIcon(createUserLocationIcon(activeHeading));
       } else {
-        userGroup.clearLayers();
         const marker = L.marker([lat, lng], {
           icon: createUserLocationIcon(activeHeading),
           zIndexOffset: 1000,
         })
-          .bindPopup("You are here")
+          .bindPopup(
+            `You are here (±${Math.round(activeAccuracy)}m accuracy)`,
+          )
           .addTo(userGroup);
         userMarkerRef.current = marker;
+      }
+
+      if (followMeRef.current && map) {
+        map.panTo([lat, lng], { animate: true, duration: 0.45 });
       }
     },
     [],
@@ -818,7 +1063,6 @@ const ProductionCustomMap = forwardRef<
         ) {
           nextHeading = webkitHeading;
         } else if (typeof event.alpha === "number" && event.alpha !== null) {
-          // alpha is counter-clockwise; convert to clockwise compass degrees
           nextHeading = (360 - event.alpha) % 360;
         }
 
@@ -844,57 +1088,132 @@ const ProductionCustomMap = forwardRef<
       };
     };
 
-    const DeviceOrient = window.DeviceOrientationEvent as
-      | (typeof DeviceOrientationEvent & {
-          requestPermission?: () => Promise<"granted" | "denied">;
-        })
-      | undefined;
+    try {
+      const DeviceOrient = window.DeviceOrientationEvent as
+        | (typeof DeviceOrientationEvent & {
+            requestPermission?: () => Promise<"granted" | "denied">;
+          })
+        | undefined;
 
-    if (DeviceOrient && typeof DeviceOrient.requestPermission === "function") {
-      DeviceOrient.requestPermission()
-        .then((res) => {
-          if (res === "granted") {
-            attachOrientationListener();
-          }
-        })
-        .catch(() => {});
-    } else {
-      attachOrientationListener();
+      if (DeviceOrient && typeof DeviceOrient.requestPermission === "function") {
+        DeviceOrient.requestPermission()
+          .then((res) => {
+            if (res === "granted") {
+              attachOrientationListener();
+            }
+          })
+          .catch(() => {});
+      } else {
+        attachOrientationListener();
+      }
+    } catch {
+      // Ignore if browser restricts DeviceOrientation outside direct gesture
     }
   }, []);
 
   const startLocationTracking = useCallback(
     (onPosition?: (lat: number, lng: number) => void) => {
-      if (!("geolocation" in navigator)) return;
+      if (typeof window === "undefined") return;
 
-      startCompassTracking();
-
-      if (geoWatchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(geoWatchIdRef.current);
+      if (!window.isSecureContext) {
+        setLocationNotice("Location requires HTTPS on mobile browsers.");
+        return;
       }
 
-      let hasCalledOnce = false;
-      geoWatchIdRef.current = navigator.geolocation.watchPosition(
+      if (!("geolocation" in navigator)) {
+        setLocationNotice("Geolocation is not supported on this device.");
+        return;
+      }
+
+      setLocationNotice(null);
+      setIsLocating(true);
+      startCompassTracking();
+
+      let hasDeliveredInitialPosition = false;
+      const deliverPosition = (
+        lat: number,
+        lng: number,
+        heading?: number | null,
+        accuracy?: number | null,
+      ) => {
+        setIsLocating(false);
+        setLocationNotice(null);
+        updateUserLocationMarker(lat, lng, heading, accuracy);
+        if (!hasDeliveredInitialPosition) {
+          hasDeliveredInitialPosition = true;
+          onPosition?.(lat, lng);
+        }
+      };
+
+      if (userCoordsRef.current) {
+        const [cachedLat, cachedLng] = userCoordsRef.current;
+        deliverPosition(
+          cachedLat,
+          cachedLng,
+          userHeadingRef.current,
+          userAccuracyRef.current,
+        );
+      }
+
+      navigator.geolocation.getCurrentPosition(
         (pos) => {
-          const { latitude, longitude, heading } = pos.coords;
+          const { latitude, longitude, heading, accuracy } = pos.coords;
           const validHeading =
             typeof heading === "number" && !Number.isNaN(heading)
               ? heading
               : undefined;
-          updateUserLocationMarker(latitude, longitude, validHeading);
-
-          if (!hasCalledOnce) {
-            hasCalledOnce = true;
-            onPosition?.(latitude, longitude);
-          }
+          deliverPosition(latitude, longitude, validHeading, accuracy);
         },
         () => {},
         {
-          enableHighAccuracy: true,
-          maximumAge: 3000,
-          timeout: 10000,
+          enableHighAccuracy: false,
+          maximumAge: 60000,
+          timeout: 5000,
         },
       );
+
+      const beginWatch = (highAccuracy: boolean) => {
+        if (geoWatchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(geoWatchIdRef.current);
+        }
+
+        geoWatchIdRef.current = navigator.geolocation.watchPosition(
+          (pos) => {
+            const { latitude, longitude, heading, accuracy } = pos.coords;
+            const validHeading =
+              typeof heading === "number" && !Number.isNaN(heading)
+                ? heading
+                : undefined;
+            deliverPosition(latitude, longitude, validHeading, accuracy);
+          },
+          (err) => {
+            if (err.code === 1) {
+              setIsLocating(false);
+              setLocationNotice(
+                "Location permission denied. Enable location in browser settings.",
+              );
+              return;
+            }
+            if (highAccuracy && (err.code === 2 || err.code === 3)) {
+              beginWatch(false);
+              return;
+            }
+            setIsLocating(false);
+            if (!userCoordsRef.current) {
+              setLocationNotice(
+                "Unable to get GPS signal. Try again outdoors.",
+              );
+            }
+          },
+          {
+            enableHighAccuracy: highAccuracy,
+            maximumAge: highAccuracy ? 5000 : 30000,
+            timeout: highAccuracy ? 12000 : 20000,
+          },
+        );
+      };
+
+      beginWatch(true);
     },
     [startCompassTracking, updateUserLocationMarker],
   );
@@ -906,10 +1225,26 @@ const ProductionCustomMap = forwardRef<
         lng: longitude,
         label: "My Location",
       });
+      setIsLiveNavActive(true);
     });
   }, [startLocationTracking, setOriginWithLabel]);
 
-  // Programmatic navigation & place focus method (used by URL query, props, and ref)
+  const handleStartLiveNavigation = useCallback(() => {
+    if (!destination) return;
+    setIsLiveNavActive(true);
+    setFollowMe(true);
+    startLocationTracking((latitude, longitude) => {
+      if (!origin || origin.label === "My Location") {
+        setOriginWithLabel({
+          lat: latitude,
+          lng: longitude,
+          label: "My Location",
+        });
+      }
+      mapRef.current?.flyTo([latitude, longitude], 18);
+    });
+  }, [destination, origin, setOriginWithLabel, startLocationTracking]);
+
   const triggerNavigationQuery = useCallback(
     (
       destInput: string | { lat: number; lng: number; label?: string },
@@ -994,6 +1329,7 @@ const ProductionCustomMap = forwardRef<
         setDestinationWithLabel(null);
         setRouteResult(null);
         setRouteError(null);
+        setIsLiveNavActive(false);
       },
     }),
     [
@@ -1035,16 +1371,23 @@ const ProductionCustomMap = forwardRef<
       center: defaultCenter,
       zoom: defaultZoom,
       zoomControl: false,
+      maxZoom: 20,
     });
 
     L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    map.createPane("landPane").style.zIndex = "200";
+    map.createPane("landPane").style.zIndex = "210";
     map.createPane("buildingPane").style.zIndex = "300";
     map.createPane("streetCasingPane").style.zIndex = "400";
     map.createPane("streetFillPane").style.zIndex = "410";
     map.createPane("routePane").style.zIndex = "450";
     map.createPane("placePane").style.zIndex = "500";
+
+    map.on("dragstart", () => {
+      if (followMeRef.current) {
+        setFollowMe(false);
+      }
+    });
 
     geoLayerRef.current = L.layerGroup().addTo(map);
     streetLabelGroupRef.current = L.layerGroup().addTo(map);
@@ -1062,10 +1405,68 @@ const ProductionCustomMap = forwardRef<
       compassCleanupRef.current = null;
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
+      hybridOverlayRef.current = null;
       userMarkerRef.current = null;
+      accuracyCircleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const showSat = mapStyle === "satellite" || mapStyle === "hybrid";
+    const showHybridLabels = mapStyle === "hybrid";
+
+    if (showSat) {
+      if (!tileLayerRef.current) {
+        let fellBack = false;
+        const satLayer = L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          {
+            attribution: "Tiles &copy; Esri",
+            maxZoom: 20,
+            maxNativeZoom: 17,
+            zIndex: 1,
+          },
+        );
+
+        // Fallback if Esri is blocked by CSP/network or returns an error
+        satLayer.on("tileerror", () => {
+          if (!fellBack) {
+            fellBack = true;
+            satLayer.setUrl(
+              "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+            );
+          }
+        });
+
+        tileLayerRef.current = satLayer.addTo(map);
+      }
+    } else if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+      tileLayerRef.current = null;
+    }
+
+    if (showHybridLabels) {
+      if (!hybridOverlayRef.current) {
+        hybridOverlayRef.current = L.tileLayer(
+          "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+          {
+            maxZoom: 20,
+            maxNativeZoom: 17,
+            opacity: 0.9,
+            zIndex: 2,
+          },
+        ).addTo(map);
+      }
+    } else if (hybridOverlayRef.current) {
+      hybridOverlayRef.current.remove();
+      hybridOverlayRef.current = null;
+    }
+  }, [mapStyle]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1084,6 +1485,9 @@ const ProductionCustomMap = forwardRef<
     geoGroup.clearLayers();
     streetLabelGroup.clearLayers();
     placeLabelGroup.clearLayers();
+
+    const isSat = mapStyle === "satellite" || mapStyle === "hybrid";
+    const useDarkHalo = isDark || isSat;
 
     const streetCasingLayers: L.Path[] = [];
     const streetFillLayers: L.Path[] = [];
@@ -1108,24 +1512,33 @@ const ProductionCustomMap = forwardRef<
           customFill?.toLowerCase() === "#fef3c7";
         const landLayer = L.geoJSON(feat, {
           pane: "landPane",
-          style: {
-            color: isBeach
-              ? isDark
-                ? "#4a4028"
-                : "#fcd34d"
-              : isDark
-                ? "#263244"
-                : "#bbf7d0",
-            weight: 1.5,
-            fillColor: isBeach
-              ? isDark
-                ? "#2a261d"
-                : "#fef3c7"
-              : isDark
-                ? "#18202c"
-                : "#eef6ec",
-            fillOpacity: 1,
-          },
+          style: isSat
+            ? {
+                color: isBeach
+                  ? "rgba(253, 224, 71, 0.6)"
+                  : "rgba(134, 239, 172, 0.45)",
+                weight: 1.5,
+                dashArray: "4, 4",
+                fillOpacity: 0,
+              }
+            : {
+                color: isBeach
+                  ? isDark
+                    ? "#4a4028"
+                    : "#fcd34d"
+                  : isDark
+                    ? "#263244"
+                    : "#bbf7d0",
+                weight: 1.5,
+                fillColor: isBeach
+                  ? isDark
+                    ? "#2a261d"
+                    : "#fef3c7"
+                  : isDark
+                    ? "#18202c"
+                    : "#eef6ec",
+                fillOpacity: 1,
+              },
         }).addTo(geoGroup);
 
         landLayer.on("click", (e: L.LeafletMouseEvent) => {
@@ -1141,13 +1554,14 @@ const ProductionCustomMap = forwardRef<
         return;
       }
 
-      if (category === "street" && feat.geometry.type === "LineString") {
+ if (category === "street" && feat.geometry.type === "LineString") {
         const casingLayer = L.geoJSON(feat, {
           pane: "streetCasingPane",
           interactive: false,
           style: {
-            color: isDark ? "#0f172a" : "#cbd5e1",
+            color: isSat ? "#0f172a" : isDark ? "#0f172a" : "#cbd5e1",
             weight: 8,
+            opacity: isSat ? 0.25 : 1,
             lineCap: "round",
             lineJoin: "round",
           },
@@ -1159,9 +1573,9 @@ const ProductionCustomMap = forwardRef<
         const streetLayer = L.geoJSON(feat, {
           pane: "streetFillPane",
           style: {
-            color: isDark ? "#3b4758" : "#ffffff",
+            color: isSat ? "#ffffff" : isDark ? "#3b4758" : "#ffffff",
             weight: 5.5,
-            opacity: 1,
+            opacity: isSat ? 0.35 : 1,
             lineCap: "round",
             lineJoin: "round",
           },
@@ -1191,24 +1605,33 @@ const ProductionCustomMap = forwardRef<
         const isNamed = !isGenericLabel(name);
         const buildingLayer = L.geoJSON(feat, {
           pane: "buildingPane",
-          style: {
-            color: isNamed
-              ? isDark
-                ? "#3b4f6b"
-                : "#94a3b8"
-              : isDark
-                ? "#2d3a4b"
-                : "#cbd5e1",
-            weight: 1,
-            fillColor: isNamed
-              ? isDark
-                ? "#253347"
-                : "#dbeafe"
-              : isDark
-                ? "#1f2937"
-                : "#e2e8f0",
-            fillOpacity: 0.94,
-          },
+          style: isSat
+            ? {
+                color: isNamed
+                  ? "rgba(96, 165, 250, 0.9)"
+                  : "rgba(248, 250, 252, 0.55)",
+                weight: 1.2,
+                fillColor: isNamed ? "#3b82f6" : "#0f172a",
+                fillOpacity: isNamed ? 0.28 : 0.14,
+              }
+            : {
+                color: isNamed
+                  ? isDark
+                    ? "#3b4f6b"
+                    : "#94a3b8"
+                  : isDark
+                    ? "#2d3a4b"
+                    : "#cbd5e1",
+                weight: 1,
+                fillColor: isNamed
+                  ? isDark
+                    ? "#253347"
+                    : "#dbeafe"
+                  : isDark
+                    ? "#1f2937"
+                    : "#e2e8f0",
+                fillOpacity: 0.94,
+              },
         }).addTo(geoGroup);
 
         buildingLayer.eachLayer((sub: any) => {
@@ -1283,9 +1706,9 @@ const ProductionCustomMap = forwardRef<
     ) => {
       const dotSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 9.5;
       const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 10;
-      const textColor = isDark ? "#f1f5f9" : "#0f172a";
-      const haloColor = isDark ? "#0b1220" : "#ffffff";
-      const dotBorder = isDark ? "#0f172a" : "#ffffff";
+      const textColor = useDarkHalo ? "#f8fafc" : "#0f172a";
+      const haloColor = useDarkHalo ? "#090d16" : "#ffffff";
+      const dotBorder = useDarkHalo ? "#0f172a" : "#ffffff";
 
       return L.divIcon({
         className: "clean-place-marker",
@@ -1300,7 +1723,6 @@ const ProductionCustomMap = forwardRef<
     const syncZoomLabels = () => {
       const z = map.getZoom();
 
-      // Scale road widths smoothly with zoom
       const casingWeight = z >= 18 ? 14 : z >= 17 ? 11 : z >= 16 ? 8 : 5.5;
       const fillWeight = z >= 18 ? 10 : z >= 17 ? 8 : z >= 16 ? 5.5 : 3.5;
       streetCasingLayers.forEach((l) => l.setStyle({ weight: casingWeight }));
@@ -1321,7 +1743,7 @@ const ProductionCustomMap = forwardRef<
             map,
             layer.getLatLngs() as L.LatLng[],
             name,
-            isDark,
+            useDarkHalo,
             z,
           );
           if (marker) {
@@ -1346,9 +1768,8 @@ const ProductionCustomMap = forwardRef<
     return () => {
       map.off("zoomend", syncZoomLabels);
     };
-  }, [resolvedGeoJson, placeInspectionPin, isDark]);
+  }, [resolvedGeoJson, placeInspectionPin, isDark, mapStyle]);
 
-  // Apply URL query parameters (?to=...&from=...&mode=... or ?q=...) or initial props once GeoJSON loads
   useEffect(() => {
     if (!resolvedGeoJson || hasAppliedInitialQueryRef.current) return;
     hasAppliedInitialQueryRef.current = true;
@@ -1456,15 +1877,12 @@ const ProductionCustomMap = forwardRef<
     setDestinationWithLabel,
   ]);
 
+  // 1) Compute static route whenever origin, destination, travelMode, or GeoJSON changes
   useEffect(() => {
-    const routeGroup = routeLayerRef.current;
-    const map = mapRef.current;
-    if (!routeGroup || !map) return;
-
-    routeGroup.clearLayers();
     if (!origin || !destination || !resolvedGeoJson) {
       setRouteResult(null);
       setRouteError(null);
+      hasFittedRouteKeyRef.current = null;
       return;
     }
 
@@ -1485,46 +1903,138 @@ const ProductionCustomMap = forwardRef<
     setRouteError(null);
     setRouteResult(res);
 
-    L.polyline([[origin.lat, origin.lng], res.originSnap], {
-      pane: "routePane",
-      color: "#64748b",
-      weight: 3,
-      dashArray: "4, 6",
-      opacity: 0.85,
-    }).addTo(routeGroup);
+    // Enable live progress automatically if origin is "My Location" or live tracking is active
+    if (origin.label === "My Location" || hasUserLocation) {
+      setIsLiveNavActive(true);
+    }
+  }, [origin, destination, travelMode, resolvedGeoJson, hasUserLocation]);
 
-    L.polyline([res.destinationSnap, [destination.lat, destination.lng]], {
-      pane: "routePane",
-      color: "#64748b",
-      weight: 3,
-      dashArray: "4, 6",
-      opacity: 0.85,
-    }).addTo(routeGroup);
+  // 2) Compute live progress (trimmed polyline + active step) as liveUserCoords updates
+  const liveProgress = useMemo<LiveProgressState | null>(() => {
+    if (!routeResult || !destination || !liveUserCoords) return null;
+    if (!isLiveNavActive && origin?.label !== "My Location") return null;
 
-    L.polyline(res.streetCoordinates, {
-      pane: "routePane",
-      color: "#1e3a8a",
-      weight: 8,
-      opacity: 0.3,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(routeGroup);
+    return computeLiveRouteProgress(
+      routeResult,
+      liveUserCoords,
+      destination,
+      travelMode,
+    );
+  }, [
+    routeResult,
+    destination,
+    liveUserCoords,
+    isLiveNavActive,
+    origin?.label,
+    travelMode,
+  ]);
 
-    L.polyline(res.streetCoordinates, {
-      pane: "routePane",
-      color: "#2563eb",
-      weight: 5,
-      opacity: 0.98,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(routeGroup);
+  // 3) Render route polylines (trimming completed segment behind live GPS)
+  useEffect(() => {
+    const routeGroup = routeLayerRef.current;
+    const map = mapRef.current;
+    if (!routeGroup || !map) return;
 
-    L.marker([origin.lat, origin.lng], {
-      icon: createPinDropIcon("#059669"),
-      zIndexOffset: 900,
-    })
-      .bindPopup(`<strong>Start:</strong> ${origin.label}`)
-      .addTo(routeGroup);
+    routeGroup.clearLayers();
+    if (!origin || !destination || !routeResult) return;
+
+    const isSat = mapStyle === "satellite" || mapStyle === "hybrid";
+    const connectorColor = isSat ? "#e2e8f0" : "#64748b";
+
+    if (liveProgress && liveUserCoords) {
+      // Completed segment behind the user (muted dashed trail)
+      if (liveProgress.completedCoords.length >= 2) {
+        L.polyline(liveProgress.completedCoords, {
+          pane: "routePane",
+          color: isSat ? "rgba(226, 232, 240, 0.55)" : "#94a3b8",
+          weight: 4.5,
+          dashArray: "6, 8",
+          opacity: 0.75,
+          lineCap: "round",
+          lineJoin: "round",
+        }).addTo(routeGroup);
+      }
+
+      // Live connector from user GPS dot to snapped point on road
+      if (!liveProgress.arrived) {
+        L.polyline([liveUserCoords, liveProgress.snappedPoint], {
+          pane: "routePane",
+          color: "#60a5fa",
+          weight: 3,
+          dashArray: "4, 6",
+          opacity: 0.9,
+        }).addTo(routeGroup);
+      }
+
+      // Remaining active segment ahead of the user
+      if (!liveProgress.arrived && liveProgress.remainingCoords.length >= 2) {
+        L.polyline(liveProgress.remainingCoords, {
+          pane: "routePane",
+          color: "#1e3a8a",
+          weight: 8,
+          opacity: 0.35,
+          lineCap: "round",
+          lineJoin: "round",
+        }).addTo(routeGroup);
+
+        L.polyline(liveProgress.remainingCoords, {
+          pane: "routePane",
+          color: "#3b82f6",
+          weight: 5.5,
+          opacity: 0.98,
+          lineCap: "round",
+          lineJoin: "round",
+        }).addTo(routeGroup);
+      }
+    } else {
+      // Standard static route before live GPS lock
+      L.polyline([[origin.lat, origin.lng], routeResult.originSnap], {
+        pane: "routePane",
+        color: connectorColor,
+        weight: 3,
+        dashArray: "4, 6",
+        opacity: 0.9,
+      }).addTo(routeGroup);
+
+      L.polyline(routeResult.streetCoordinates, {
+        pane: "routePane",
+        color: "#1e3a8a",
+        weight: 8,
+        opacity: 0.35,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeGroup);
+
+      L.polyline(routeResult.streetCoordinates, {
+        pane: "routePane",
+        color: "#3b82f6",
+        weight: 5,
+        opacity: 0.98,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeGroup);
+    }
+
+    // Destination connector & endpoint markers
+    L.polyline(
+      [routeResult.destinationSnap, [destination.lat, destination.lng]],
+      {
+        pane: "routePane",
+        color: connectorColor,
+        weight: 3,
+        dashArray: "4, 6",
+        opacity: 0.9,
+      },
+    ).addTo(routeGroup);
+
+    if (origin.label !== "My Location") {
+      L.marker([origin.lat, origin.lng], {
+        icon: createPinDropIcon("#059669"),
+        zIndexOffset: 900,
+      })
+        .bindPopup(`<strong>Start:</strong> ${origin.label}`)
+        .addTo(routeGroup);
+    }
 
     L.marker([destination.lat, destination.lng], {
       icon: createPinDropIcon("#2563eb"),
@@ -1533,13 +2043,25 @@ const ProductionCustomMap = forwardRef<
       .bindPopup(`<strong>Destination:</strong> ${destination.label}`)
       .addTo(routeGroup);
 
-    const fullBounds = L.latLngBounds([
-      [origin.lat, origin.lng],
-      [destination.lat, destination.lng],
-      ...res.streetCoordinates,
-    ]);
-    map.fitBounds(fullBounds, { padding: [70, 70] });
-  }, [origin, destination, travelMode, resolvedGeoJson]);
+    // Fit bounds only once per route pair so live GPS updates don't fight Follow-Me camera
+    const routeKey = `${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}->${destination.lat.toFixed(5)},${destination.lng.toFixed(5)}`;
+    if (hasFittedRouteKeyRef.current !== routeKey && !followMeRef.current) {
+      hasFittedRouteKeyRef.current = routeKey;
+      const fullBounds = L.latLngBounds([
+        [origin.lat, origin.lng],
+        [destination.lat, destination.lng],
+        ...routeResult.streetCoordinates,
+      ]);
+      map.fitBounds(fullBounds, { padding: [70, 70] });
+    }
+  }, [
+    origin,
+    destination,
+    routeResult,
+    liveProgress,
+    liveUserCoords,
+    mapStyle,
+  ]);
 
   const handleSearchChange = (q: string) => {
     setSearchQuery(q);
@@ -1560,6 +2082,16 @@ const ProductionCustomMap = forwardRef<
         });
       }
     });
+  };
+
+  const handleToggleFollowMe = () => {
+    const next = !followMe;
+    setFollowMe(next);
+    if (next) {
+      startLocationTracking((latitude, longitude) => {
+        mapRef.current?.flyTo([latitude, longitude], 18);
+      });
+    }
   };
 
   const navigateToSelectedPin = () => {
@@ -1626,111 +2158,279 @@ const ProductionCustomMap = forwardRef<
     setFieldSuggestions([]);
   };
 
+  const isSatBg = mapStyle === "satellite" || mapStyle === "hybrid";
+  const activeStep =
+    routeResult && liveProgress
+      ? routeResult.steps[liveProgress.activeStepIndex]
+      : routeResult?.steps[0];
+
+  const displayedDistance = liveProgress
+    ? liveProgress.remainingDistanceMeters
+    : routeResult?.distanceMeters ?? 0;
+  const displayedDurationSec = liveProgress
+    ? liveProgress.remainingDurationSeconds
+    : routeResult?.durationSeconds ?? 0;
+
   return (
     <div
       className={`relative ${
         className ?? "h-screen"
       } w-full bg-[#bae6fd] dark:bg-[#0b1220] overflow-hidden select-none transition-colors`}
     >
+     
+
       <style jsx global>{`
+        .leaflet-container {
+          background-color: ${isSatBg
+            ? "#06111c"
+            : isDark
+              ? "#0b1220"
+              : "#bae6fd"} !important;
+          font-family: inherit;
+        }
+        .leaflet-tile-pane {
+          z-index: 200 !important;
+          opacity: 1 !important;
+          visibility: visible !important;
+        }
+        .leaflet-tile {
+          max-width: none !important;
+          max-height: none !important;
+          visibility: visible !important;
+        }
+       .dark .leaflet-control-zoom {
+          border-color: #27272a !important;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
+        }
         .dark .leaflet-control-zoom a {
           background-color: #18181b !important;
           color: #f4f4f5 !important;
-          border-color: #27272a !important;
+          border-bottom-color: #27272a !important;
         }
         .dark .leaflet-control-zoom a:hover {
           background-color: #27272a !important;
+        }
+        .dark .leaflet-popup-content-wrapper,
+        .dark .leaflet-popup-tip {
+          background-color: #18181b !important;
+          color: #f4f4f5 !important;
+          border: 1px solid #27272a;
+        }
+        .dark .leaflet-control-attribution {
+          background: rgba(24, 24, 27, 0.8) !important;
+          color: #a1a1aa !important;
+        }
+        .dark .leaflet-control-attribution a {
+          color: #60a5fa !important;
         }
         .dark .clean-hover-tooltip {
           background-color: #18181b !important;
           color: #f4f4f5 !important;
           border-color: #27272a !important;
-        }
       `}</style>
       <div ref={containerRef} className="h-full w-full z-0" />
 
-      {/* Top Search & Action Bar */}
+      {/* Top Search, Turn-by-Turn Banner & Action Bar */}
       <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
-        <div className="relative w-full max-w-sm pointer-events-auto">
-          <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 px-3 py-2.5">
-            <Search className="h-4 w-4 text-slate-400 dark:text-zinc-500 mr-2 shrink-0" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Search mosques, cafes, health centre, roads..."
-              className="w-full text-sm text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none bg-transparent"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => handleSearchChange("")}
-                className="text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
-              >
-                <X className="h-4 w-4" />
-              </button>
+        <div className="flex flex-col gap-2 w-full max-w-sm pointer-events-auto">
+          <div className="relative w-full">
+            <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 px-3 py-2.5">
+              <Search className="h-4 w-4 text-slate-400 dark:text-zinc-500 mr-2 shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+                placeholder="Search mosques, cafes, health centre, roads..."
+                className="w-full text-sm text-slate-800 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 outline-none bg-transparent"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange("")}
+                  className="text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {searchResults.length > 0 && (
+              <ul className="mt-1.5 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 overflow-hidden">
+                {searchResults.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchResults([]);
+                        setSearchQuery(item.name);
+                        mapRef.current?.flyTo([item.lat, item.lng], 17);
+                        placeInspectionPin({
+                          name: item.name,
+                          category: item.category,
+                          description: item.description,
+                          lat: item.lat,
+                          lng: item.lng,
+                        });
+                      }}
+                      className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-zinc-800/80 flex items-center justify-between"
+                    >
+                      <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-zinc-100">
+                        <MapPin className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        {item.name}
+                      </span>
+                      <span className="text-[10px] uppercase font-medium text-slate-400 dark:text-zinc-500">
+                        {item.category}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 
-          {searchResults.length > 0 && (
-            <ul className="mt-1.5 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 overflow-hidden">
-              {searchResults.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchResults([]);
-                      setSearchQuery(item.name);
-                      mapRef.current?.flyTo([item.lat, item.lng], 17);
-                      placeInspectionPin({
-                        name: item.name,
-                        category: item.category,
-                        description: item.description,
-                        lat: item.lat,
-                        lng: item.lng,
-                      });
-                    }}
-                    className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-zinc-800/80 flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-zinc-100">
-                      <MapPin className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-                      {item.name}
+          {/* Live Turn-by-Turn Upcoming Maneuver Pill (stacked cleanly below search) */}
+          {routeResult &&
+            liveProgress &&
+            activeStep &&
+            searchResults.length === 0 && (
+              <div
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl shadow-xl border backdrop-blur ${
+                  liveProgress.arrived
+                    ? "bg-emerald-600 text-white border-emerald-500"
+                    : "bg-blue-600 text-white border-blue-500"
+                }`}
+              >
+                <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  {liveProgress.arrived ? (
+                    <CheckCircle2 className="h-5 w-5 text-white" />
+                  ) : (
+                    <CornerUpRight className="h-5 w-5 text-white" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  {!liveProgress.arrived && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-100 block">
+                      {liveProgress.distanceToNextTurnMeters > 0
+                        ? `In ${liveProgress.distanceToNextTurnMeters} m`
+                        : "Now"}
                     </span>
-                    <span className="text-[10px] uppercase font-medium text-slate-400 dark:text-zinc-500">
-                      {item.category}
-                    </span>
-                  </button>
-                </li>
+                  )}
+                  <p className="text-xs sm:text-sm font-bold leading-snug truncate">
+                    {activeStep.instruction}
+                  </p>
+                  <span className="text-[10px] text-blue-100 block mt-0.5">
+                    {liveProgress.arrived
+                      ? `Arrived at ${destination?.label}`
+                      : `${displayedDistance} m left • ~${Math.max(
+                          1,
+                          Math.round(displayedDurationSec / 60),
+                        )} min`}
+                  </span>
+                </div>
+              </div>
+            )}
+        </div>
+
+        <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* 3-Way Map Style Switcher: Vector | Satellite | Hybrid */}
+            <div
+              className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur p-1 rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 text-xs font-semibold"
+              role="group"
+              aria-label="Map layer style"
+            >
+              {(
+                [
+                  { id: "vector", label: "Vector" },
+                  { id: "satellite", label: "Satellite" },
+                  // { id: "hybrid", label: "Hybrid" },
+                ] as const
+              ).map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMapStyle(id)}
+                  className={`px-2.5 py-1.5 rounded-lg transition ${
+                    mapStyle === id
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  {label}
+                </button>
               ))}
-            </ul>
+            </div>
+
+            {/* My Location + Follow-Me Lock Split Control */}
+            <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 overflow-hidden">
+              <button
+                type="button"
+                onClick={handleLocateMe}
+                className="flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 px-3 py-2.5 text-xs font-semibold transition"
+              >
+                <LocateFixed
+                  className={`h-4 w-4 text-blue-600 dark:text-blue-400 ${
+                    isLocating ? "animate-pulse" : ""
+                  }`}
+                />
+                {isLocating ? "Locating..." : "My Location"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleFollowMe}
+                title={
+                  followMe
+                    ? "Follow-Me Camera Locked (tap to unlock)"
+                    : "Lock Camera to Follow My Location"
+                }
+                className={`flex items-center gap-1 px-2.5 py-2.5 border-l border-slate-200 dark:border-zinc-800 text-xs font-semibold transition ${
+                  followMe
+                    ? "bg-blue-600 text-white"
+                    : hasUserLocation
+                      ? "text-slate-600 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-zinc-800"
+                      : "text-slate-400 dark:text-zinc-500 hover:bg-slate-50 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {followMe ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Unlock className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {followMe ? "Following" : "Follow"}
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowDirections((v) => !v)}
+              className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl shadow-md border text-xs font-semibold transition ${
+                showDirections
+                  ? "bg-blue-600 text-white border-blue-600"
+                  : "bg-white/95 hover:bg-white dark:bg-zinc-900/95 dark:hover:bg-zinc-900 text-slate-800 dark:text-zinc-100 border-slate-200 dark:border-zinc-800"
+              }`}
+            >
+              <Navigation className="h-4 w-4" />
+              Directions
+            </button>
+          </div>
+
+          {locationNotice && (
+            <div className="flex items-center gap-2 bg-amber-50 dark:bg-zinc-900 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 rounded-xl shadow-md text-[11px] font-medium max-w-xs">
+              <span>{locationNotice}</span>
+              <button
+                type="button"
+                onClick={() => setLocationNotice(null)}
+                className="text-amber-600 dark:text-amber-400 hover:opacity-75 shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
         </div>
-
-        <div className="flex items-center gap-2 pointer-events-auto">
-          <button
-            type="button"
-            onClick={handleLocateMe}
-            className="flex items-center gap-1.5 bg-white/95 hover:bg-white dark:bg-zinc-900/95 dark:hover:bg-zinc-900 text-slate-800 dark:text-zinc-100 px-3.5 py-2.5 rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 text-xs font-semibold transition"
-          >
-            <LocateFixed className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-            My Location
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowDirections((v) => !v)}
-            className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl shadow-md border text-xs font-semibold transition ${
-              showDirections
-                ? "bg-blue-600 text-white border-blue-600"
-                : "bg-white/95 hover:bg-white dark:bg-zinc-900/95 dark:hover:bg-zinc-900 text-slate-800 dark:text-zinc-100 border-slate-200 dark:border-zinc-800"
-            }`}
-          >
-            <Navigation className="h-4 w-4" />
-            Directions
-          </button>
-        </div>
       </div>
-
       {/* Bottom Pin-Drop Information & Navigation Card */}
       {selectedPin && (
         <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4">
@@ -2014,17 +2714,31 @@ const ProductionCustomMap = forwardRef<
             </div>
 
             {(origin || destination) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOriginWithLabel(null);
-                  setDestinationWithLabel(null);
-                  setFieldSuggestions([]);
-                }}
-                className="w-full py-1.5 text-slate-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 border border-slate-200 dark:border-zinc-800 rounded-xl font-medium"
-              >
-                Clear Route
-              </button>
+              <div className="flex items-center gap-2">
+                {routeResult && !isLiveNavActive && (
+                  <button
+                    type="button"
+                    onClick={handleStartLiveNavigation}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-sm transition"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Start Live Nav
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOriginWithLabel(null);
+                    setDestinationWithLabel(null);
+                    setFieldSuggestions([]);
+                  }}
+                  className={`${
+                    routeResult && !isLiveNavActive ? "px-3" : "w-full"
+                  } py-1.5 text-slate-500 hover:text-red-600 dark:text-zinc-400 dark:hover:text-red-400 border border-slate-200 dark:border-zinc-800 rounded-xl font-medium`}
+                >
+                  Clear Route
+                </button>
+              </div>
             )}
 
             {routeError && (
@@ -2038,45 +2752,84 @@ const ProductionCustomMap = forwardRef<
                 <div className="flex justify-between bg-blue-50 dark:bg-blue-950/50 text-blue-950 dark:text-blue-100 px-3 py-2.5 rounded-xl">
                   <div>
                     <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 block">
-                      EST. TIME
+                      {liveProgress ? "REMAINING TIME" : "EST. TIME"}
                     </span>
                     <strong className="text-sm">
-                      {Math.max(
-                        1,
-                        Math.round(routeResult.durationSeconds / 60),
-                      )}{" "}
-                      min
+                      {liveProgress?.arrived
+                        ? "Arrived"
+                        : `${Math.max(1, Math.round(displayedDurationSec / 60))} min`}
                     </strong>
                   </div>
                   <div className="text-right">
                     <span className="text-[10px] font-bold text-blue-700 dark:text-blue-400 block">
-                      DISTANCE
+                      {liveProgress ? "REMAINING DIST." : "DISTANCE"}
                     </span>
-                    <strong className="text-sm">
-                      {routeResult.distanceMeters} m
-                    </strong>
+                    <strong className="text-sm">{displayedDistance} m</strong>
                   </div>
                 </div>
 
                 <div className="max-h-44 overflow-y-auto space-y-1">
-                  {routeResult.steps.map((s, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-start gap-2 p-2 bg-slate-50 dark:bg-zinc-800/60 rounded-xl border border-slate-100 dark:border-zinc-800"
-                    >
-                      <CornerUpRight className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="text-slate-800 dark:text-zinc-200 font-medium">
-                          {s.instruction}
-                        </p>
-                        {s.distance > 0 && (
-                          <span className="text-[10px] text-slate-400 dark:text-zinc-500">
-                            {s.distance} m
-                          </span>
+                  {routeResult.steps.map((s, idx) => {
+                    const isActive =
+                      liveProgress && idx === liveProgress.activeStepIndex;
+                    const isCompleted =
+                      liveProgress && idx < liveProgress.activeStepIndex;
+
+                    return (
+                      <div
+                        key={idx}
+                        className={`flex items-start gap-2 p-2 rounded-xl border transition ${
+                          isActive
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : isCompleted
+                              ? "bg-slate-50/60 dark:bg-zinc-900/40 border-slate-100 dark:border-zinc-800/60 opacity-55"
+                              : "bg-slate-50 dark:bg-zinc-800/60 border-slate-100 dark:border-zinc-800"
+                        }`}
+                      >
+                        {isCompleted ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        ) : (
+                          <CornerUpRight
+                            className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${
+                              isActive
+                                ? "text-white"
+                                : "text-blue-600 dark:text-blue-400"
+                            }`}
+                          />
                         )}
+                        <div className="min-w-0">
+                          <p
+                            className={`font-medium ${
+                              isActive
+                                ? "text-white font-semibold"
+                                : "text-slate-800 dark:text-zinc-200"
+                            }`}
+                          >
+                            {s.instruction}
+                          </p>
+                          {isActive &&
+                          !liveProgress.arrived &&
+                          liveProgress.distanceToNextTurnMeters > 0 ? (
+                            <span className="text-[10px] font-semibold text-blue-100">
+                              {liveProgress.distanceToNextTurnMeters} m to turn
+                            </span>
+                          ) : (
+                            s.distance > 0 && (
+                              <span
+                                className={`text-[10px] ${
+                                  isActive
+                                    ? "text-blue-100"
+                                    : "text-slate-400 dark:text-zinc-500"
+                                }`}
+                              >
+                                {s.distance} m
+                              </span>
+                            )
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

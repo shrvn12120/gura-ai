@@ -44,7 +44,7 @@ function parseCoordinateOrQuery(
 }
 
 export default function HomeTabs({ notices }: HomeTabsProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("chat");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("map");
   const [mapTarget, setMapTarget] = useState<MapTarget>({ key: 0 });
 
   const handleMapLinkClick = useCallback((href: string) => {
@@ -102,7 +102,7 @@ export default function HomeTabs({ notices }: HomeTabsProps) {
       {/* BOTTOM TAB BAR */}
       <nav
         aria-label="Primary view switcher"
-        className="shrink-0 relative z-[1200] flex items-center justify-center border-t border-zinc-200/70 bg-white/95 px-4 py-2 backdrop-blur-xl dark:border-zinc-800/70 dark:bg-zinc-950/95"
+        className="shrink-0 relative z-1200 flex items-center justify-center border-t border-zinc-200/70 bg-white/95 px-4 py-2 backdrop-blur-xl dark:border-zinc-800/70 dark:bg-zinc-950/95"
       >
         <div className="inline-flex items-center rounded-xl bg-zinc-100 p-1 dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/80">
           <button
