@@ -44,8 +44,17 @@ let schemaInitialized = false;
 export async function ensureMapFeaturesTable(): Promise<void> {
   if (schemaInitialized) return;
 
+  const { rows } = await db.query<{ exists: string | null }>(
+    `SELECT to_regclass('public.map_features') AS exists;`,
+  );
+
+  if (rows[0]?.exists) {
+    schemaInitialized = true;
+    return;
+  }
+
   await db.query(`
-    CREATE TABLE IF NOT EXISTS map_features (
+    CREATE TABLE IF NOT EXISTS public.map_features (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL DEFAULT 'building',
@@ -53,20 +62,20 @@ export async function ensureMapFeaturesTable(): Promise<void> {
       fill_color TEXT,
       properties JSONB NOT NULL DEFAULT '{}'::jsonb,
       geometry JSONB NOT NULL,
-      listing_id UUID NULL REFERENCES listings(id) ON DELETE SET NULL,
+      listing_id UUID REFERENCES public.listings(id) ON DELETE SET NULL ON UPDATE CASCADE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-  `);
 
-  await db.query(`
     CREATE INDEX IF NOT EXISTS idx_map_features_listing_id
-      ON map_features (listing_id);
-  `);
+      ON public.map_features (listing_id)
+      WHERE listing_id IS NOT NULL;
 
-  await db.query(`
     CREATE INDEX IF NOT EXISTS idx_map_features_category
-      ON map_features (category);
+      ON public.map_features (category);
+
+    CREATE INDEX IF NOT EXISTS idx_map_features_created_at
+      ON public.map_features (created_at ASC, id ASC);
   `);
 
   schemaInitialized = true;
@@ -194,15 +203,28 @@ export async function saveMapFeatureCollection(
   try {
     await client.query("BEGIN");
 
-    const incomingIds: string[] = [];
+    const seenIds = new Set<string>();
+    const ids: string[] = [];
+    const names: string[] = [];
+    const categories: string[] = [];
+    const descriptions: string[] = [];
+    const fillColors: (string | null)[] = [];
+    const propertiesList: string[] = [];
+    const geometries: string[] = [];
 
     for (let i = 0; i < collection.features.length; i++) {
       const feat = collection.features[i];
       const props = { ...(feat.properties ?? {}) };
-      const id =
+      let id =
         typeof props.id === "string" && props.id.trim()
           ? props.id.trim()
           : `feature-${Date.now()}-${i}`;
+
+      if (seenIds.has(id)) {
+        id = `${id}-${i}`;
+      }
+      seenIds.add(id);
+
       const name = typeof props.name === "string" ? props.name : "";
       const category =
         typeof props.category === "string" && props.category.trim()
@@ -218,8 +240,16 @@ export async function saveMapFeatureCollection(
       delete props.listingId;
       props.id = id;
 
-      incomingIds.push(id);
+      ids.push(id);
+      names.push(name);
+      categories.push(category);
+      descriptions.push(description);
+      fillColors.push(fillColor);
+      propertiesList.push(JSON.stringify(props));
+      geometries.push(JSON.stringify(feat.geometry));
+    }
 
+    if (ids.length > 0) {
       await client.query(
         `
         INSERT INTO map_features (
@@ -232,7 +262,24 @@ export async function saveMapFeatureCollection(
           geometry,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, NOW())
+        SELECT
+          t.id,
+          t.name,
+          t.category,
+          t.description,
+          t.fill_color,
+          t.properties,
+          t.geometry,
+          NOW()
+        FROM UNNEST(
+          $1::text[],
+          $2::text[],
+          $3::text[],
+          $4::text[],
+          $5::text[],
+          $6::jsonb[],
+          $7::jsonb[]
+        ) AS t(id, name, category, description, fill_color, properties, geometry)
         ON CONFLICT (id) DO UPDATE SET
           name = EXCLUDED.name,
           category = EXCLUDED.category,
@@ -243,28 +290,26 @@ export async function saveMapFeatureCollection(
           updated_at = NOW()
         `,
         [
-          id,
-          name,
-          category,
-          description,
-          fillColor,
-          JSON.stringify(props),
-          JSON.stringify(feat.geometry),
+          ids,
+          names,
+          categories,
+          descriptions,
+          fillColors,
+          propertiesList,
+          geometries,
         ],
       );
-    }
 
-    if (incomingIds.length > 0) {
       await client.query(
         `DELETE FROM map_features WHERE NOT (id = ANY($1::text[]))`,
-        [incomingIds],
+        [ids],
       );
     } else {
       await client.query(`DELETE FROM map_features`);
     }
 
     await client.query("COMMIT");
-    return incomingIds.length;
+    return ids.length;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
@@ -387,7 +432,7 @@ export async function setListingMapLink(
 
     // Clear any previous feature linked to this listing
     await client.query(
-      `UPDATE map_features SET listing_id = NULL, updated_at = NOW() WHERE listing_id = $1`,
+      `UPDATE map_features SET listing_id = NULL, updated_at = NOW() WHERE listing_id = $1::uuid`,
       [listingId],
     );
 
@@ -397,7 +442,7 @@ export async function setListingMapLink(
       const updateRes = await client.query<{ geometry: GeoJSON.Geometry }>(
         `
         UPDATE map_features
-        SET listing_id = $1, updated_at = NOW()
+        SET listing_id = $1::uuid, updated_at = NOW()
         WHERE id = $2
         RETURNING geometry
         `,

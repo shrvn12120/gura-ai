@@ -5,6 +5,8 @@ import {
   type GeoJsonFeatureCollection,
 } from "@/lib/mapFeatures";
 
+
+
 const EMPTY_COLLECTION: GeoJsonFeatureCollection = {
   type: "FeatureCollection",
   features: [],
@@ -13,25 +15,70 @@ const EMPTY_COLLECTION: GeoJsonFeatureCollection = {
 export async function GET() {
   try {
     const collection = await getMapFeatureCollection();
-    console.log(collection.features[4])
-    return NextResponse.json(collection);
+    return NextResponse.json(collection, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
+    });
   } catch (error) {
     console.error("Failed to read map features from database:", error);
-    return NextResponse.json(EMPTY_COLLECTION, { status: 500 });
+    const pgError = error as {
+      message?: string;
+      code?: string;
+      detail?: string;
+      where?: string;
+    };
+    return NextResponse.json(
+      {
+        ...EMPTY_COLLECTION,
+        error: pgError?.message ?? String(error),
+        code: pgError?.code,
+        detail: pgError?.detail,
+        where: pgError?.where,
+      },
+      {
+        status: 500,
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      },
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
+  let body: unknown;
   try {
-    const body = (await req.json()) as GeoJsonFeatureCollection;
-    if (body?.type !== "FeatureCollection" || !Array.isArray(body?.features)) {
-      return NextResponse.json(
-        { error: "Invalid GeoJSON FeatureCollection payload." },
-        { status: 400 },
-      );
-    }
+    body = await req.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Malformed JSON request body." },
+      { status: 400 },
+    );
+  }
 
-    const count = await saveMapFeatureCollection(body);
+  const payload = body as Partial<GeoJsonFeatureCollection>;
+  if (
+    payload?.type !== "FeatureCollection" ||
+    !Array.isArray(payload.features) ||
+    payload.features.some(
+      (f) =>
+        !f ||
+        f.type !== "Feature" ||
+        !f.geometry ||
+        typeof f.geometry.type !== "string",
+    )
+  ) {
+    return NextResponse.json(
+      { error: "Invalid GeoJSON FeatureCollection payload." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const count = await saveMapFeatureCollection(
+      payload as GeoJsonFeatureCollection,
+    );
 
     return NextResponse.json({
       saved: true,
@@ -40,7 +87,12 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Failed to save map features to database:", error);
     return NextResponse.json(
-      { error: "Failed to save map data." },
+      {
+        error: "Failed to save map data.",
+        ...(process.env.NODE_ENV !== "production" && error instanceof Error
+          ? { details: error.message }
+          : {}),
+      },
       { status: 500 },
     );
   }

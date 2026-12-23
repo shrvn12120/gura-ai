@@ -1494,6 +1494,7 @@ const ProductionCustomMap = forwardRef<
 
     fetch(geoJsonUrl, { cache: "no-store" })
       .then((res) => {
+        console.log({res})
         if (!res.ok) throw new Error(`Failed to load ${geoJsonUrl}`);
         return res.json();
       })
