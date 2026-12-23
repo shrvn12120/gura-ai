@@ -120,10 +120,10 @@ function cleanSearchResults(
         ? `&label=${encodeURIComponent(result.title)}`
         : "";
 
-      cleanObject.formatted_map_link = `[Show On Map](/dev/user?q=${encodeURIComponent(coords)}${labelParam})`;
+      cleanObject.formatted_map_link = `[Show On Map](/public/map?q=${encodeURIComponent(coords)}${labelParam})`;
 
       cleanObject.formatted_direction_link =
-        `[Direction to ${result.title || "Location"}](/dev/user?to=${encodeURIComponent(coords)}${labelParam}&mode=walking)`;
+        `[Direction to ${result.title || "Location"}](/public/map?to=${encodeURIComponent(coords)}${labelParam}&mode=walking)`;
     }
 
     const meta = result.metadata as

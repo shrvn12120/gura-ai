@@ -4,26 +4,28 @@ declare global {
   var __pgPool: Pool | undefined;
 }
 
-const connectionString = process.env.NODE_ENV === "development"?process.env.PG_LOCAL:process.env.PG_DATABASE_URL;
+const connectionString =
+  process.env.NODE_ENV === "development"
+    ? process.env.PG_LOCAL
+    : process.env.PG_DATABASE_URL;
 
 if (!connectionString) {
-  throw new Error("Missing PG_DATABASE_URL environment variable.");
+  throw new Error("Missing database connection string");
 }
 
-const isLocalDatabase = /localhost|127\.0\.0\.1/.test(connectionString);
+const pool =
+  globalThis.__pgPool ??
+  new Pool({
+    connectionString,
+    max: 8,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    ssl:
+      process.env.NODE_ENV === "development"
+        ? false
+        : { rejectUnauthorized: false },
+  });
 
-const pool = new Pool({
-  connectionString,
-  max: 8,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 5_000,
-  ssl: isLocalDatabase
-    ? false
-    : {
-        rejectUnauthorized: false,
-      },
-});
+globalThis.__pgPool = pool;
 
-globalThis.__pgPool ??= pool;
-
-export const db = globalThis.__pgPool;
+export const db = pool;

@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import L from "leaflet";
 import { useTheme } from "next-themes";
+import type { LinkedListingInfo } from "@/lib/mapFeatures";
 import {
   Navigation,
   Search,
@@ -28,6 +29,9 @@ import {
   Unlock,
   CheckCircle2,
   Play,
+  Phone,
+  Mail,
+  Globe,
 } from "lucide-react";
 
 export type TravelMode = "walking" | "cycling" | "driving";
@@ -69,15 +73,12 @@ interface CustomRouteStep {
   instruction: string;
   distance: number;
   streetName: string;
-  /** Cumulative meters along streetCoordinates where this step starts */
   startOffsetMeters: number;
-  /** Cumulative meters along streetCoordinates where this step ends */
   endOffsetMeters: number;
 }
 
 interface CustomRouteResult {
   streetCoordinates: [number, number][];
-  /** Cumulative distance in meters at each vertex of streetCoordinates */
   cumulativeVertexMeters: number[];
   originSnap: [number, number];
   destinationSnap: [number, number];
@@ -103,16 +104,29 @@ interface SelectedPinInfo {
   description?: string;
   lat: number;
   lng: number;
+  listing?: LinkedListingInfo;
 }
 
 interface SearchMatch {
   id: string;
   name: string;
+  nameLower: string;
+  descLower: string;
   category: string;
   description?: string;
   lat: number;
   lng: number;
+  listing?: LinkedListingInfo;
 }
+
+interface StreetGraphCache {
+  rawSegments: { a: [number, number]; b: [number, number]; name: string }[];
+  baseSplits: [number, number][][];
+}
+
+// ---------------------------------------------------------------------------
+// Pure Geometry & Spatial Helpers
+// ---------------------------------------------------------------------------
 
 function haversineMeters(a: [number, number], b: [number, number]): number {
   const R = 6371000;
@@ -201,12 +215,42 @@ function getSpeedMps(mode: TravelMode): number {
   return mode === "driving" ? 8.3 : mode === "cycling" ? 4.2 : 1.4;
 }
 
-function computeCustomRoute(
+function computeFeatureCenter(geom: GeoJSON.Geometry): [number, number] | null {
+  if (geom.type === "Point") {
+    return [geom.coordinates[1], geom.coordinates[0]];
+  }
+  let minLat = Infinity,
+    maxLat = -Infinity,
+    minLng = Infinity,
+    maxLng = -Infinity;
+
+  const visit = (coords: unknown) => {
+    if (!Array.isArray(coords)) return;
+    if (typeof coords[0] === "number" && typeof coords[1] === "number") {
+      const [lng, lat] = coords as [number, number];
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      return;
+    }
+    for (const child of coords) visit(child);
+  };
+
+  if ("coordinates" in geom) {
+    visit(geom.coordinates);
+  }
+  if (!Number.isFinite(minLat)) return null;
+  return [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
+}
+
+// ---------------------------------------------------------------------------
+// Precomputed Street Network Graph (Computed once per GeoJSON)
+// ---------------------------------------------------------------------------
+
+function buildStreetGraphCache(
   geoJson: GeoJSON.FeatureCollection,
-  origin: { lat: number; lng: number },
-  destination: { lat: number; lng: number },
-  mode: TravelMode = "walking",
-): CustomRouteResult | null {
+): StreetGraphCache | null {
   const streetFeatures = geoJson.features.filter(
     (f) =>
       f.properties?.category === "street" && f.geometry.type === "LineString",
@@ -227,13 +271,9 @@ function computeCustomRoute(
     return pt;
   };
 
-  interface RawSeg {
-    a: [number, number];
-    b: [number, number];
-    name: string;
-  }
+  const rawSegments: { a: [number, number]; b: [number, number]; name: string }[] =
+    [];
 
-  const rawSegments: RawSeg[] = [];
   for (const feat of streetFeatures) {
     const coords = (feat.geometry as GeoJSON.LineString).coordinates.map(
       ([lng, lat]) => snapToAnchor([lat, lng]),
@@ -248,14 +288,14 @@ function computeCustomRoute(
 
   if (rawSegments.length === 0) return null;
 
-  const splitPointsPerSeg: [number, number][][] = rawSegments.map(() => []);
+  const baseSplits: [number, number][][] = rawSegments.map(() => []);
 
   for (let i = 0; i < rawSegments.length; i++) {
     const segA = rawSegments[i];
     for (const anchor of nodeAnchors) {
       const proj = projectPointOnSegment(anchor, segA.a, segA.b);
       if (proj.t > 0.01 && proj.t < 0.99 && proj.dist <= 6) {
-        splitPointsPerSeg[i].push(anchor);
+        baseSplits[i].push(anchor);
       }
     }
     for (let j = i + 1; j < rawSegments.length; j++) {
@@ -263,12 +303,22 @@ function computeCustomRoute(
       const hit = segmentIntersection(segA.a, segA.b, segB.a, segB.b);
       if (hit) {
         const shared = snapToAnchor(hit.point, 4);
-        splitPointsPerSeg[i].push(shared);
-        splitPointsPerSeg[j].push(shared);
+        baseSplits[i].push(shared);
+        baseSplits[j].push(shared);
       }
     }
   }
 
+  return { rawSegments, baseSplits };
+}
+
+function computeCustomRouteFromCache(
+  cache: StreetGraphCache,
+  origin: { lat: number; lng: number },
+  destination: { lat: number; lng: number },
+  mode: TravelMode = "walking",
+): CustomRouteResult | null {
+  const { rawSegments, baseSplits } = cache;
   const originPt: [number, number] = [origin.lat, origin.lng];
   const destPt: [number, number] = [destination.lat, destination.lng];
 
@@ -288,11 +338,11 @@ function computeCustomRoute(
 
   if (bestOrigin.segIdx === -1 || bestDest.segIdx === -1) return null;
 
-  const originSnap = snapToAnchor(bestOrigin.point, 2);
-  const destinationSnap = snapToAnchor(bestDest.point, 2);
-
-  splitPointsPerSeg[bestOrigin.segIdx].push(originSnap);
-  splitPointsPerSeg[bestDest.segIdx].push(destinationSnap);
+  const originSnap = bestOrigin.point;
+  const destinationSnap =
+    haversineMeters(originSnap, bestDest.point) <= 2
+      ? originSnap
+      : bestDest.point;
 
   const nodes = new Map<string, [number, number]>();
   const adj = new Map<string, { to: string; weight: number; name: string }[]>();
@@ -300,7 +350,10 @@ function computeCustomRoute(
     `${c[0].toFixed(6)},${c[1].toFixed(6)}`;
 
   rawSegments.forEach((seg, idx) => {
-    const extras = splitPointsPerSeg[idx];
+    const extras = [...baseSplits[idx]];
+    if (idx === bestOrigin.segIdx) extras.push(originSnap);
+    if (idx === bestDest.segIdx) extras.push(destinationSnap);
+
     const ordered: [number, number][] = [seg.a, ...extras, seg.b]
       .map((pt) => ({
         pt,
@@ -465,10 +518,6 @@ function computeCustomRoute(
   };
 }
 
-/**
- * Projects user's live GPS onto the computed street route, trims completed geometry behind
- * the user, and resolves active turn step + live distance to the upcoming turn.
- */
 function computeLiveRouteProgress(
   route: CustomRouteResult,
   userCoords: [number, number],
@@ -514,10 +563,7 @@ function computeLiveRouteProgress(
     }
   }
 
-  // If user is more than 65m off the route network, do not trim the street line prematurely
-  if (bestProj.dist > 65) {
-    return null;
-  }
+  if (bestProj.dist > 65) return null;
 
   const segLength = haversineMeters(
     coords[bestSegIdx],
@@ -540,7 +586,6 @@ function computeLiveRouteProgress(
     ? 0
     : Math.round(remainingStreetMeters + destConnectorMeters);
 
-  // Split polyline at bestProj.point into completed (behind) and remaining (ahead)
   const completedCoords: [number, number][] = [
     ...coords.slice(0, bestSegIdx + 1),
     bestProj.point,
@@ -550,7 +595,6 @@ function computeLiveRouteProgress(
     ...coords.slice(bestSegIdx + 1),
   ];
 
-  // Determine current step index from traveledStreetMeters
   let activeStepIndex = 0;
   if (arrived) {
     activeStepIndex = Math.max(0, route.steps.length - 1);
@@ -594,6 +638,10 @@ function computeLiveRouteProgress(
     arrived,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Marker Icons & Lightweight Label Builders
+// ---------------------------------------------------------------------------
 
 function getPlaceBadgeColor(name: string): string {
   const n = name.toLowerCase();
@@ -666,13 +714,15 @@ function createPinDropIcon(color = "#e11d48"): L.DivIcon {
   });
 }
 
-function createInlineStreetLabel(
-  map: L.Map,
+/**
+ * Pure geographic street label descriptor (zoom-independent angle & midpoint,
+ * so markers are created ONCE per GeoJSON/theme instead of on every zoom step).
+ */
+function buildStaticStreetLabelMarker(
   latlngs: L.LatLng[],
   streetName: string,
   useDarkHalo: boolean,
-  zoom: number,
-): L.Marker | null {
+): { marker: L.Marker; minZoom: number } | null {
   if (latlngs.length < 2) return null;
 
   let bestIdx = 0;
@@ -685,144 +735,54 @@ function createInlineStreetLabel(
     }
   }
 
-  const minSegmentMeters = zoom >= 17 ? 18 : 30;
-  if (maxDist < minSegmentMeters) return null;
+  if (maxDist < 18) return null;
 
-  const p1 = map.latLngToLayerPoint(latlngs[bestIdx]);
-  const p2 = map.latLngToLayerPoint(latlngs[bestIdx + 1]);
-  const midLatLng = L.latLng(
-    (latlngs[bestIdx].lat + latlngs[bestIdx + 1].lat) / 2,
-    (latlngs[bestIdx].lng + latlngs[bestIdx + 1].lng) / 2,
-  );
+  const a = latlngs[bestIdx];
+  const b = latlngs[bestIdx + 1];
+  const midLatLng = L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
 
-  let angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+  // Mercator screen angle is invariant to zoom level
+  const cosLat = Math.cos((midLatLng.lat * Math.PI) / 180);
+  const dx = (b.lng - a.lng) * cosLat;
+  const dy = -(b.lat - a.lat); // screen Y points down
+  let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
   if (angle > 90) angle -= 180;
   if (angle < -90) angle += 180;
 
-  const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 10.5 : 9.5;
   const textColor = useDarkHalo ? "#f8fafc" : "#334155";
   const haloColor = useDarkHalo ? "#090d16" : "#ffffff";
 
   const icon = L.divIcon({
     className: "inline-street-label-wrapper",
-    html: `<span style="position:absolute;top:0;left:0;white-space:nowrap;font-size:${fontSize}px;font-weight:700;letter-spacing:0.04em;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 0 4px ${haloColor};user-select:none;transform:translate(-50%,-50%) rotate(${angle.toFixed(
+    html: `<span class="map-street-label" style="position:absolute;top:0;left:0;white-space:nowrap;font-weight:700;letter-spacing:0.04em;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 0 4px ${haloColor};user-select:none;transform:translate(-50%,-50%) rotate(${angle.toFixed(
       1,
     )}deg);">${streetName}</span>`,
     iconSize: [0, 0],
   });
 
-  return L.marker(midLatLng, {
+  const marker = L.marker(midLatLng, {
     icon,
     interactive: false,
     keyboard: false,
   });
+
+  return {
+    marker,
+    minZoom: maxDist >= 110 ? 15 : maxDist >= 55 ? 16 : 17,
+  };
 }
 
 function isGenericLabel(name: string): boolean {
   const clean = name.trim();
   if (!clean) return true;
-  if (
-    /^(building|block|street|road|road\s*\d+|new\s+(street|building|land|place)|unnamed)/i.test(
-      clean,
-    )
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function queryFeatures(
-  geoJson: GeoJSON.FeatureCollection | null,
-  q: string,
-  limit = 8,
-): SearchMatch[] {
-  if (!q.trim() || !geoJson) return [];
-  const lower = q.trim().toLowerCase();
-
-  const scored: { match: SearchMatch; score: number }[] = [];
-
-  geoJson.features.forEach((f, i) => {
-    const name = (f.properties?.name || "").trim();
-    if (isGenericLabel(name)) return;
-    const nameLower = name.toLowerCase();
-    const descLower = (f.properties?.description || "").toLowerCase();
-
-    let score = 0;
-    if (nameLower === lower) score = 100;
-    else if (nameLower.startsWith(lower)) score = 80;
-    else if (nameLower.includes(lower)) score = 60;
-    else if (descLower.includes(lower)) score = 30;
-
-    if (score === 0) return;
-
-    const category = f.properties?.category || "place";
-    if (category === "place") score += 10;
-    else if (category === "building") score += 5;
-
-    const center = L.geoJSON(f).getBounds().getCenter();
-    scored.push({
-      score,
-      match: {
-        id: f.properties?.id || `res-${i}`,
-        name,
-        category,
-        description: f.properties?.description || "",
-        lat: center.lat,
-        lng: center.lng,
-      },
-    });
-  });
-
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map((s) => s.match);
-}
-
-function resolveEndpointQuery(
-  geoJson: GeoJSON.FeatureCollection | null,
-  input: string | { lat: number; lng: number; label?: string },
-): (RouteEndpoint & { category?: string; description?: string }) | null {
-  if (typeof input === "object" && input !== null) {
-    return {
-      lat: input.lat,
-      lng: input.lng,
-      label: input.label || `${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}`,
-    };
-  }
-
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-
-  const coordMatch = trimmed.match(
-    /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/,
+  return /^(building|block|street|road|road\s*\d+|new\s+(street|building|land|place)|unnamed)/i.test(
+    clean,
   );
-  if (coordMatch) {
-    const lat = parseFloat(coordMatch[1]);
-    const lng = parseFloat(coordMatch[2]);
-    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-      return {
-        lat,
-        lng,
-        label: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-      };
-    }
-  }
-
-  const matches = queryFeatures(geoJson, trimmed, 1);
-  if (matches.length > 0) {
-    const best = matches[0];
-    return {
-      lat: best.lat,
-      lng: best.lng,
-      label: best.name,
-      category: best.category,
-      description: best.description,
-    };
-  }
-
-  return null;
 }
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
 
 const ProductionCustomMap = forwardRef<
   ProductionCustomMapHandle,
@@ -900,6 +860,167 @@ const ProductionCustomMap = forwardRef<
 
     return () => observer.disconnect();
   }, [resolvedTheme]);
+
+  // Pre-indexed search catalog (avoids L.geoJSON instantiation on every keystroke)
+  const searchIndex = useMemo<SearchMatch[]>(() => {
+    if (!resolvedGeoJson) return [];
+    const items: SearchMatch[] = [];
+
+    resolvedGeoJson.features.forEach((f, i) => {
+      const linkedListing = f.properties?.listing as
+        | LinkedListingInfo
+        | undefined;
+      const rawName = (f.properties?.name || "").trim();
+      const name = linkedListing?.title || rawName;
+      if (isGenericLabel(name)) return;
+      const center = computeFeatureCenter(f.geometry);
+      if (!center) return;
+
+      const description =
+        linkedListing?.description || f.properties?.description || "";
+      items.push({
+        id: f.properties?.id || `res-${i}`,
+        name,
+        nameLower: name.toLowerCase(),
+        descLower: description.toLowerCase(),
+        category:
+          linkedListing?.category || f.properties?.category || "place",
+        description,
+        lat: center[0],
+        lng: center[1],
+        listing: linkedListing,
+      });
+    });
+
+    return items;
+  }, [resolvedGeoJson]);
+
+  // Pre-computed street network graph (avoids O(N^2) rebuild on mode switches)
+  const streetGraphCache = useMemo(
+    () => (resolvedGeoJson ? buildStreetGraphCache(resolvedGeoJson) : null),
+    [resolvedGeoJson],
+  );
+
+  const searchCatalog = useCallback(
+    (q: string, limit = 8): SearchMatch[] => {
+      const lower = q.trim().toLowerCase();
+      if (!lower || searchIndex.length === 0) return [];
+
+      const scored: { match: SearchMatch; score: number }[] = [];
+      for (const item of searchIndex) {
+        let score = 0;
+        if (item.nameLower === lower) score = 100;
+        else if (item.nameLower.startsWith(lower)) score = 80;
+        else if (item.nameLower.includes(lower)) score = 60;
+        else if (item.descLower.includes(lower)) score = 30;
+
+        if (score === 0) continue;
+
+        if (item.category === "place") score += 10;
+        else if (item.category === "building") score += 5;
+
+        scored.push({ match: item, score });
+      }
+
+      return scored
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map((s) => s.match);
+    },
+    [searchIndex],
+  );
+
+  const findNearestLinkedMatch = useCallback(
+    (lat: number, lng: number, label?: string, maxMeters = 45): SearchMatch | null => {
+      const normalizedLabel = label?.trim().toLowerCase();
+      let bestMatch: SearchMatch | null = null;
+      let bestDist = maxMeters;
+
+      for (const item of searchIndex) {
+        if (!item.listing) continue;
+        const dist = haversineMeters([lat, lng], [item.lat, item.lng]);
+        if (normalizedLabel && item.nameLower === normalizedLabel && dist <= 120) {
+          return item;
+        }
+        if (dist <= bestDist) {
+          bestDist = dist;
+          bestMatch = item;
+        }
+      }
+      return bestMatch;
+    },
+    [searchIndex],
+  );
+
+  const resolveEndpoint = useCallback(
+    (
+      input: string | { lat: number; lng: number; label?: string },
+    ):
+      | (RouteEndpoint & {
+          category?: string;
+          description?: string;
+          listing?: LinkedListingInfo;
+        })
+      | null => {
+      if (typeof input === "object" && input !== null) {
+        const linkedMatch = findNearestLinkedMatch(
+          input.lat,
+          input.lng,
+          input.label,
+        );
+        return {
+          lat: input.lat,
+          lng: input.lng,
+          label:
+            input.label ||
+            linkedMatch?.name ||
+            `${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}`,
+          category: linkedMatch?.category,
+          description: linkedMatch?.description,
+          listing: linkedMatch?.listing,
+        };
+      }
+
+      const trimmed = input.trim();
+      if (!trimmed) return null;
+
+      const coordMatch = trimmed.match(
+        /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/,
+      );
+      if (coordMatch) {
+        const lat = parseFloat(coordMatch[1]);
+        const lng = parseFloat(coordMatch[2]);
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          const linkedMatch = findNearestLinkedMatch(lat, lng);
+          return {
+            lat,
+            lng,
+            label:
+              linkedMatch?.name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+            category: linkedMatch?.category,
+            description: linkedMatch?.description,
+            listing: linkedMatch?.listing,
+          };
+        }
+      }
+
+      const matches = searchCatalog(trimmed, 1);
+      if (matches.length > 0) {
+        const best = matches[0];
+        return {
+          lat: best.lat,
+          lng: best.lng,
+          label: best.name,
+          category: best.category,
+          description: best.description,
+          listing: best.listing,
+        };
+      }
+
+      return null;
+    },
+    [searchCatalog, findNearestLinkedMatch],
+  );
 
   const [selectedPin, setSelectedPin] = useState<SelectedPinInfo | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
@@ -988,12 +1109,27 @@ const ProductionCustomMap = forwardRef<
       const map = mapRef.current;
       if (!userGroup) return;
 
+      const prevCoords = userCoordsRef.current;
+      const movedMeters = prevCoords
+        ? haversineMeters(prevCoords, [lat, lng])
+        : Infinity;
+
       userCoordsRef.current = [lat, lng];
-      setLiveUserCoords([lat, lng]);
+      // Only trigger React state update if user moved >= 1.5m to prevent GPS jitter loops
+      if (movedMeters >= 1.5) {
+        setLiveUserCoords([lat, lng]);
+      }
       setHasUserLocation(true);
 
+      let headingChanged = false;
       if (heading !== undefined && heading !== null && Number.isFinite(heading)) {
-        userHeadingRef.current = heading;
+        if (
+          userHeadingRef.current === null ||
+          Math.abs(userHeadingRef.current - heading) >= 3
+        ) {
+          userHeadingRef.current = heading;
+          headingChanged = true;
+        }
       }
       if (
         accuracy !== undefined &&
@@ -1024,20 +1160,20 @@ const ProductionCustomMap = forwardRef<
 
       if (userMarkerRef.current) {
         userMarkerRef.current.setLatLng([lat, lng]);
-        userMarkerRef.current.setIcon(createUserLocationIcon(activeHeading));
+        if (headingChanged) {
+          userMarkerRef.current.setIcon(createUserLocationIcon(activeHeading));
+        }
       } else {
         const marker = L.marker([lat, lng], {
           icon: createUserLocationIcon(activeHeading),
           zIndexOffset: 1000,
         })
-          .bindPopup(
-            `You are here (±${Math.round(activeAccuracy)}m accuracy)`,
-          )
+          .bindPopup(`You are here (±${Math.round(activeAccuracy)}m accuracy)`)
           .addTo(userGroup);
         userMarkerRef.current = marker;
       }
 
-      if (followMeRef.current && map) {
+      if (followMeRef.current && map && movedMeters >= 2) {
         map.panTo([lat, lng], { animate: true, duration: 0.45 });
       }
     },
@@ -1051,6 +1187,7 @@ const ProductionCustomMap = forwardRef<
       if (compassActiveRef.current) return;
       compassActiveRef.current = true;
 
+      let lastAppliedHeading: number | null = null;
       const onOrientation = (event: DeviceOrientationEvent) => {
         const webkitHeading = (
           event as DeviceOrientationEvent & { webkitCompassHeading?: number }
@@ -1067,6 +1204,13 @@ const ProductionCustomMap = forwardRef<
         }
 
         if (nextHeading !== null) {
+          if (
+            lastAppliedHeading !== null &&
+            Math.abs(lastAppliedHeading - nextHeading) < 4
+          ) {
+            return;
+          }
+          lastAppliedHeading = nextHeading;
           userHeadingRef.current = nextHeading;
           if (userMarkerRef.current) {
             userMarkerRef.current.setIcon(createUserLocationIcon(nextHeading));
@@ -1253,7 +1397,7 @@ const ProductionCustomMap = forwardRef<
     ): boolean => {
       if (mode) setTravelMode(mode);
 
-      const resolvedDest = resolveEndpointQuery(resolvedGeoJson, destInput);
+      const resolvedDest = resolveEndpoint(destInput);
       if (!resolvedDest) {
         setShowDirections(true);
         if (typeof destInput === "string") setDestinationQuery(destInput);
@@ -1278,7 +1422,7 @@ const ProductionCustomMap = forwardRef<
         ) {
           useCurrentGpsAsOrigin();
         } else {
-          const resolvedOrig = resolveEndpointQuery(resolvedGeoJson, origInput);
+          const resolvedOrig = resolveEndpoint(origInput);
           if (resolvedOrig) {
             setOriginWithLabel(resolvedOrig);
           } else if (typeof origInput === "string") {
@@ -1293,7 +1437,7 @@ const ProductionCustomMap = forwardRef<
       return true;
     },
     [
-      resolvedGeoJson,
+      resolveEndpoint,
       origin,
       setDestinationWithLabel,
       setOriginWithLabel,
@@ -1303,7 +1447,7 @@ const ProductionCustomMap = forwardRef<
 
   const triggerPlaceFocusQuery = useCallback(
     (query: string | { lat: number; lng: number; label?: string }): boolean => {
-      const resolved = resolveEndpointQuery(resolvedGeoJson, query);
+      const resolved = resolveEndpoint(query);
       if (!resolved) return false;
 
       mapRef.current?.flyTo([resolved.lat, resolved.lng], 17);
@@ -1313,10 +1457,11 @@ const ProductionCustomMap = forwardRef<
         description: resolved.description,
         lat: resolved.lat,
         lng: resolved.lng,
+        listing: resolved.listing,
       });
       return true;
     },
-    [resolvedGeoJson, placeInspectionPin],
+    [resolveEndpoint, placeInspectionPin],
   );
 
   useImperativeHandle(
@@ -1364,6 +1509,7 @@ const ProductionCustomMap = forwardRef<
     };
   }, [geoJsonData, geoJsonUrl]);
 
+  // Initialize Leaflet Map once (preferCanvas reduces DOM node count & zoom memory spikes)
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
@@ -1372,6 +1518,9 @@ const ProductionCustomMap = forwardRef<
       zoom: defaultZoom,
       zoomControl: false,
       maxZoom: 20,
+      preferCanvas: true,
+      wheelDebounceTime: 60,
+      zoomAnimation: true,
     });
 
     L.control.zoom({ position: "bottomright" }).addTo(map);
@@ -1413,7 +1562,8 @@ const ProductionCustomMap = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-useEffect(() => {
+  // Tile Layers (Satellite & Hybrid)
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -1423,17 +1573,13 @@ useEffect(() => {
     if (showSat) {
       if (!tileLayerRef.current) {
         let fellBack = false;
-        const satLayer = L.tileLayer(
-          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-          {
-            attribution: "Tiles &copy; Esri",
-            maxZoom: 20,
-            maxNativeZoom: 17,
-            zIndex: 1,
-          },
-        );
+        const satLayer = L.tileLayer("https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  {
+    attribution: "Tiles &copy; Esri (Clarity)",
+    maxNativeZoom: 20,
+    maxZoom: 22,
+  });
 
-        // Fallback if Esri is blocked by CSP/network or returns an error
         satLayer.on("tileerror", () => {
           if (!fellBack) {
             fellBack = true;
@@ -1468,6 +1614,7 @@ useEffect(() => {
     }
   }, [mapStyle]);
 
+  // Render GeoJSON Features & Build Persistent Markers (Zero Marker Recreation on Zoom)
   useEffect(() => {
     const map = mapRef.current;
     const geoGroup = geoLayerRef.current;
@@ -1488,6 +1635,9 @@ useEffect(() => {
 
     const isSat = mapStyle === "satellite" || mapStyle === "hybrid";
     const useDarkHalo = isDark || isSat;
+    const textColor = useDarkHalo ? "#f8fafc" : "#0f172a";
+    const haloColor = useDarkHalo ? "#090d16" : "#ffffff";
+    const dotBorder = useDarkHalo ? "#0f172a" : "#ffffff";
 
     const streetCasingLayers: L.Path[] = [];
     const streetFillLayers: L.Path[] = [];
@@ -1495,8 +1645,8 @@ useEffect(() => {
     const placeMarkers: {
       marker: L.Marker;
       priority: boolean;
-      name: string;
-      badgeColor: string;
+      label: string;
+      added: boolean;
     }[] = [];
 
     resolvedGeoJson.features.forEach((feat) => {
@@ -1541,20 +1691,58 @@ useEffect(() => {
               },
         }).addTo(geoGroup);
 
+        const linkedListing = props.listing as LinkedListingInfo | undefined;
         landLayer.on("click", (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           placeInspectionPin({
-            name: name || "Island Zone",
-            category: "land",
-            description,
+            name: linkedListing?.title || name || "Island Zone",
+            category: linkedListing?.category || "land",
+            description: linkedListing?.description || description,
             lat: e.latlng.lat,
             lng: e.latlng.lng,
+            listing: linkedListing,
           });
         });
+
+        if (linkedListing?.title) {
+          const center = computeFeatureCenter(feat.geometry);
+          if (center) {
+            const badgeColor = getPlaceBadgeColor(linkedListing.title);
+            const placeIcon = L.divIcon({
+              className: "clean-place-marker",
+              html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
+                <span class="place-dot" style="border-radius:9999px;background:${badgeColor};border:2px solid ${dotBorder};box-shadow:0 1px 3px rgba(0,0,0,0.45);flex-shrink:0;"></span>
+                <span class="place-label-text" style="font-weight:700;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 1px 3px ${haloColor};">${linkedListing.title}</span>
+              </div>`,
+              iconSize: [0, 0],
+            });
+            const marker = L.marker(center, {
+              icon: placeIcon,
+              pane: "placePane",
+            });
+            marker.on("click", (e: L.LeafletMouseEvent) => {
+              L.DomEvent.stopPropagation(e);
+              placeInspectionPin({
+                name: linkedListing.title,
+                category: linkedListing.category || "land",
+                description: linkedListing.description || description,
+                lat: center[0],
+                lng: center[1],
+                listing: linkedListing,
+              });
+            });
+            placeMarkers.push({
+              marker,
+              priority: true,
+              label: linkedListing.title,
+              added: false,
+            });
+          }
+        }
         return;
       }
 
- if (category === "street" && feat.geometry.type === "LineString") {
+      if (category === "street" && feat.geometry.type === "LineString") {
         const casingLayer = L.geoJSON(feat, {
           pane: "streetCasingPane",
           interactive: false,
@@ -1581,13 +1769,14 @@ useEffect(() => {
           },
         }).addTo(geoGroup);
 
-        streetLayer.eachLayer((sub: any) => {
-          streetFillLayers.push(sub as L.Path);
+        streetLayer.eachLayer((sub: L.Layer) => {
+          const poly = sub as L.Polyline;
+          streetFillLayers.push(poly);
           if (name && !isGenericLabel(name)) {
-            streetPolylines.push({ layer: sub as L.Polyline, name });
+            streetPolylines.push({ layer: poly, name });
           }
 
-          sub.on("click", (e: L.LeafletMouseEvent) => {
+          poly.on("click", (e: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e);
             placeInspectionPin({
               name: name || "Island Road",
@@ -1602,7 +1791,8 @@ useEffect(() => {
       }
 
       if (category === "building") {
-        const isNamed = !isGenericLabel(name);
+        const linkedListing = props.listing as LinkedListingInfo | undefined;
+        const isNamed = !isGenericLabel(name) || Boolean(linkedListing?.title);
         const buildingLayer = L.geoJSON(feat, {
           pane: "buildingPane",
           style: isSat
@@ -1634,43 +1824,91 @@ useEffect(() => {
               },
         }).addTo(geoGroup);
 
-        buildingLayer.eachLayer((sub: any) => {
-          if (isNamed) {
-            sub.bindTooltip(name, {
+        buildingLayer.eachLayer((sub: L.Layer) => {
+          const poly = sub as L.Polygon;
+          const linkedListing = props.listing as LinkedListingInfo | undefined;
+          const displayTitle =
+            linkedListing?.title ||
+            (isNamed ? name : "Residential / Local Building");
+          if (isNamed || linkedListing?.title) {
+            poly.bindTooltip(displayTitle, {
               permanent: false,
               direction: "center",
               className: "clean-hover-tooltip",
             });
           }
 
-          sub.on("click", (e: L.LeafletMouseEvent) => {
+          poly.on("click", (e: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e);
-            const center = sub.getBounds
-              ? sub.getBounds().getCenter()
+            const center = poly.getBounds
+              ? poly.getBounds().getCenter()
               : e.latlng;
             placeInspectionPin({
-              name: isNamed ? name : "Residential / Local Building",
-              category: "building",
-              description,
+              name: displayTitle,
+              category: linkedListing?.category || "building",
+              description: linkedListing?.description || description,
               lat: center.lat,
               lng: center.lng,
+              listing: linkedListing,
             });
           });
         });
+
+        if (linkedListing?.title) {
+          const center = computeFeatureCenter(feat.geometry);
+          if (center) {
+            const badgeColor = getPlaceBadgeColor(linkedListing.title);
+            const placeIcon = L.divIcon({
+              className: "clean-place-marker",
+              html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
+                <span class="place-dot" style="border-radius:9999px;background:${badgeColor};border:2px solid ${dotBorder};box-shadow:0 1px 3px rgba(0,0,0,0.45);flex-shrink:0;"></span>
+                <span class="place-label-text" style="font-weight:700;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 1px 3px ${haloColor};">${linkedListing.title}</span>
+              </div>`,
+              iconSize: [0, 0],
+            });
+            const marker = L.marker(center, {
+              icon: placeIcon,
+              pane: "placePane",
+            });
+            marker.on("click", (e: L.LeafletMouseEvent) => {
+              L.DomEvent.stopPropagation(e);
+              placeInspectionPin({
+                name: linkedListing.title,
+                category: linkedListing.category || "building",
+                description: linkedListing.description || description,
+                lat: center[0],
+                lng: center[1],
+                listing: linkedListing,
+              });
+            });
+            placeMarkers.push({
+              marker,
+              priority: true,
+              label: linkedListing.title,
+              added: false,
+            });
+          }
+        }
         return;
       }
 
       if (category === "place" && feat.geometry.type === "Point") {
         const [lng, lat] = (feat.geometry as GeoJSON.Point).coordinates;
-        const badgeColor = getPlaceBadgeColor(name);
+        const linkedListing = props.listing as LinkedListingInfo | undefined;
+        const placeTitle = linkedListing?.title || name;
+        const badgeColor = getPlaceBadgeColor(placeTitle);
         const isPriority =
+          Boolean(linkedListing) ||
           /mosque|masjid|health|school|council|harbour|harbor|beach|police|jetty/i.test(
-            name,
+            placeTitle,
           );
 
         const placeIcon = L.divIcon({
           className: "clean-place-marker",
-          html: "",
+          html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
+            <span class="place-dot" style="border-radius:9999px;background:${badgeColor};border:2px solid ${dotBorder};box-shadow:0 1px 3px rgba(0,0,0,0.45);flex-shrink:0;"></span>
+            <span class="place-label-text" style="font-weight:700;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 1px 3px ${haloColor};">${placeTitle}</span>
+          </div>`,
           iconSize: [0, 0],
         });
 
@@ -1682,94 +1920,204 @@ useEffect(() => {
         marker.on("click", (e: L.LeafletMouseEvent) => {
           L.DomEvent.stopPropagation(e);
           placeInspectionPin({
-            name: name || "Point of Interest",
-            category: "place",
-            description,
+            name: placeTitle || "Point of Interest",
+            category: linkedListing?.category || "place",
+            description: linkedListing?.description || description,
             lat,
             lng,
+            listing: linkedListing,
           });
         });
 
         placeMarkers.push({
           marker,
           priority: isPriority,
-          name,
-          badgeColor,
+          label: placeTitle,
+          added: false,
         });
       }
     });
 
-    const buildPlaceIcon = (
-      label: string,
-      badgeColor: string,
-      zoom: number,
-    ) => {
-      const dotSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 9.5;
-      const fontSize = zoom >= 17 ? 12 : zoom >= 16 ? 11 : 10;
-      const textColor = useDarkHalo ? "#f8fafc" : "#0f172a";
-      const haloColor = useDarkHalo ? "#090d16" : "#ffffff";
-      const dotBorder = useDarkHalo ? "#0f172a" : "#ffffff";
+    // Pre-build street label markers once (deduped by longest road segment)
+    const builtStreetLabels: {
+      marker: L.Marker;
+      name: string;
+      minZoom: number;
+      added: boolean;
+    }[] = [];
+    const labeledRoads = new Set<string>();
+    const sortedStreets = [...streetPolylines].sort((a, b) => {
+      const lenA = (a.layer.getLatLngs() as L.LatLng[]).length;
+      const lenB = (b.layer.getLatLngs() as L.LatLng[]).length;
+      return lenB - lenA;
+    });
 
-      return L.divIcon({
-        className: "clean-place-marker",
-        html: `<div style="display:flex;align-items:center;gap:4px;transform:translate(-6px,-6px);white-space:nowrap;">
-          <span style="width:${dotSize}px;height:${dotSize}px;border-radius:9999px;background:${badgeColor};border:2px solid ${dotBorder};box-shadow:0 1px 3px rgba(0,0,0,0.45);flex-shrink:0;"></span>
-          <span class="place-label-text" style="font-size:${fontSize}px;font-weight:700;color:${textColor};text-shadow:-1.5px -1.5px 0 ${haloColor},1.5px -1.5px 0 ${haloColor},-1.5px 1.5px 0 ${haloColor},1.5px 1.5px 0 ${haloColor},0 1px 3px ${haloColor};">${label}</span>
-        </div>`,
-        iconSize: [0, 0],
-      });
-    };
-
-    const syncZoomLabels = () => {
-      const z = map.getZoom();
-
-      const casingWeight = z >= 18 ? 14 : z >= 17 ? 11 : z >= 16 ? 8 : 5.5;
-      const fillWeight = z >= 18 ? 10 : z >= 17 ? 8 : z >= 16 ? 5.5 : 3.5;
-      streetCasingLayers.forEach((l) => l.setStyle({ weight: casingWeight }));
-      streetFillLayers.forEach((l) => l.setStyle({ weight: fillWeight }));
-
-      streetLabelGroup.clearLayers();
-      if (z >= 15) {
-        const labeledRoads = new Set<string>();
-        const sortedStreets = [...streetPolylines].sort((a, b) => {
-          const lenA = (a.layer.getLatLngs() as L.LatLng[]).length;
-          const lenB = (b.layer.getLatLngs() as L.LatLng[]).length;
-          return lenB - lenA;
-        });
-
-        sortedStreets.forEach(({ layer, name }) => {
-          if (labeledRoads.has(name)) return;
-          const marker = createInlineStreetLabel(
-            map,
-            layer.getLatLngs() as L.LatLng[],
-            name,
-            useDarkHalo,
-            z,
-          );
-          if (marker) {
-            streetLabelGroup.addLayer(marker);
-            labeledRoads.add(name);
-          }
-        });
+    sortedStreets.forEach(({ layer, name }) => {
+      if (labeledRoads.has(name)) return;
+      const built = buildStaticStreetLabelMarker(
+        layer.getLatLngs() as L.LatLng[],
+        name,
+        useDarkHalo,
+      );
+      if (built) {
+        builtStreetLabels.push({ ...built, name, added: false });
+        labeledRoads.add(name);
       }
+    });
 
-      placeLabelGroup.clearLayers();
-      placeMarkers.forEach(({ marker, priority, name, badgeColor }) => {
-        if (z >= 16 || (z >= 15 && priority)) {
-          marker.setIcon(buildPlaceIcon(name, badgeColor, z));
-          placeLabelGroup.addLayer(marker);
+    // Google Maps-style zoom synchronization: proportional road widths + collision-culled labels
+    let rafId: number | null = null;
+    const syncZoomVisibility = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        const z = map.getZoom();
+        const container = containerRef.current;
+
+        if (container) {
+          container.dataset.zoomTier =
+            z >= 18
+              ? "xl"
+              : z >= 17
+                ? "high"
+                : z >= 16
+                  ? "mid"
+                  : z >= 15
+                    ? "low"
+                    : "xs";
+        }
+
+        // Smooth proportional road widths per zoom level
+        const casingWeight =
+          z >= 19
+            ? 23
+            : z >= 18
+              ? 17
+              : z >= 17
+                ? 12
+                : z >= 16
+                  ? 8
+                  : z >= 15
+                    ? 5
+                    : z >= 14
+                      ? 3
+                      : 2;
+        const fillWeight =
+          z >= 19
+            ? 17.5
+            : z >= 18
+              ? 12.5
+              : z >= 17
+                ? 8.5
+                : z >= 16
+                  ? 5.5
+                  : z >= 15
+                    ? 3.2
+                    : z >= 14
+                      ? 1.8
+                      : 1.2;
+        streetCasingLayers.forEach((l) => l.setStyle({ weight: casingWeight }));
+        streetFillLayers.forEach((l) => l.setStyle({ weight: fillWeight }));
+
+        // Screen-space bounding-box collision culling so labels never crowd or overlap
+        const occupiedBoxes: {
+          x1: number;
+          y1: number;
+          x2: number;
+          y2: number;
+        }[] = [];
+        const charPx = z >= 18 ? 7.5 : z >= 17 ? 7 : z >= 16 ? 6.5 : 5.8;
+
+        const overlapsExisting = (box: {
+          x1: number;
+          y1: number;
+          x2: number;
+          y2: number;
+        }) =>
+          occupiedBoxes.some(
+            (b) =>
+              box.x1 < b.x2 &&
+              box.x2 > b.x1 &&
+              box.y1 < b.y2 &&
+              box.y2 > b.y1,
+          );
+
+        // Priority places first, then other places
+        const orderedPlaces = [
+          ...placeMarkers.filter((p) => p.priority),
+          ...placeMarkers.filter((p) => !p.priority),
+        ];
+
+        for (const item of orderedPlaces) {
+          const minZ = item.priority ? 15 : 16;
+          let shouldShow = z >= minZ;
+
+          if (shouldShow) {
+            const pt = map.latLngToLayerPoint(item.marker.getLatLng());
+            const width = Math.max(40, item.label.length * charPx + 20);
+            const height = 20;
+            const box = {
+              x1: pt.x - 8,
+              y1: pt.y - height / 2,
+              x2: pt.x + width,
+              y2: pt.y + height / 2,
+            };
+            if (overlapsExisting(box)) {
+              shouldShow = false;
+            } else {
+              occupiedBoxes.push(box);
+            }
+          }
+
+          if (shouldShow && !item.added) {
+            placeLabelGroup.addLayer(item.marker);
+            item.added = true;
+          } else if (!shouldShow && item.added) {
+            placeLabelGroup.removeLayer(item.marker);
+            item.added = false;
+          }
+        }
+
+        for (const item of builtStreetLabels) {
+          let shouldShow = z >= item.minZoom;
+
+          if (shouldShow) {
+            const pt = map.latLngToLayerPoint(item.marker.getLatLng());
+            const width = Math.max(36, item.name.length * charPx + 12);
+            const height = 18;
+            const box = {
+              x1: pt.x - width / 2,
+              y1: pt.y - height / 2,
+              x2: pt.x + width / 2,
+              y2: pt.y + height / 2,
+            };
+            if (overlapsExisting(box)) {
+              shouldShow = false;
+            } else {
+              occupiedBoxes.push(box);
+            }
+          }
+
+          if (shouldShow && !item.added) {
+            streetLabelGroup.addLayer(item.marker);
+            item.added = true;
+          } else if (!shouldShow && item.added) {
+            streetLabelGroup.removeLayer(item.marker);
+            item.added = false;
+          }
         }
       });
     };
 
-    syncZoomLabels();
-    map.on("zoomend", syncZoomLabels);
+    syncZoomVisibility();
+    map.on("zoomend", syncZoomVisibility);
 
     return () => {
-      map.off("zoomend", syncZoomLabels);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      map.off("zoomend", syncZoomVisibility);
     };
   }, [resolvedGeoJson, placeInspectionPin, isDark, mapStyle]);
 
+  // Apply URL / Prop Deep Links
   useEffect(() => {
     if (!resolvedGeoJson || hasAppliedInitialQueryRef.current) return;
     hasAppliedInitialQueryRef.current = true;
@@ -1838,6 +2186,7 @@ useEffect(() => {
     triggerPlaceFocusQuery,
   ]);
 
+  // Map Click Handler (Pin Drop or Endpoint Pick)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1854,6 +2203,19 @@ useEffect(() => {
       if (pickMode === "destination") {
         setDestinationWithLabel({ lat, lng, label: coordLabel });
         setPickMode("none");
+        return;
+      }
+
+      const nearestLinked = findNearestLinkedMatch(lat, lng, undefined, 22);
+      if (nearestLinked) {
+        placeInspectionPin({
+          name: nearestLinked.name,
+          category: nearestLinked.category,
+          description: nearestLinked.description,
+          lat,
+          lng,
+          listing: nearestLinked.listing,
+        });
         return;
       }
 
@@ -1875,19 +2237,20 @@ useEffect(() => {
     placeInspectionPin,
     setOriginWithLabel,
     setDestinationWithLabel,
+    findNearestLinkedMatch,
   ]);
 
-  // 1) Compute static route whenever origin, destination, travelMode, or GeoJSON changes
+  // 1) Compute route using cached street graph
   useEffect(() => {
-    if (!origin || !destination || !resolvedGeoJson) {
+    if (!origin || !destination || !streetGraphCache) {
       setRouteResult(null);
       setRouteError(null);
       hasFittedRouteKeyRef.current = null;
       return;
     }
 
-    const res = computeCustomRoute(
-      resolvedGeoJson,
+    const res = computeCustomRouteFromCache(
+      streetGraphCache,
       origin,
       destination,
       travelMode,
@@ -1903,13 +2266,12 @@ useEffect(() => {
     setRouteError(null);
     setRouteResult(res);
 
-    // Enable live progress automatically if origin is "My Location" or live tracking is active
     if (origin.label === "My Location" || hasUserLocation) {
       setIsLiveNavActive(true);
     }
-  }, [origin, destination, travelMode, resolvedGeoJson, hasUserLocation]);
+  }, [origin, destination, travelMode, streetGraphCache, hasUserLocation]);
 
-  // 2) Compute live progress (trimmed polyline + active step) as liveUserCoords updates
+  // 2) Compute live progress
   const liveProgress = useMemo<LiveProgressState | null>(() => {
     if (!routeResult || !destination || !liveUserCoords) return null;
     if (!isLiveNavActive && origin?.label !== "My Location") return null;
@@ -1929,7 +2291,7 @@ useEffect(() => {
     travelMode,
   ]);
 
-  // 3) Render route polylines (trimming completed segment behind live GPS)
+  // 3) Render route polylines
   useEffect(() => {
     const routeGroup = routeLayerRef.current;
     const map = mapRef.current;
@@ -1942,7 +2304,6 @@ useEffect(() => {
     const connectorColor = isSat ? "#e2e8f0" : "#64748b";
 
     if (liveProgress && liveUserCoords) {
-      // Completed segment behind the user (muted dashed trail)
       if (liveProgress.completedCoords.length >= 2) {
         L.polyline(liveProgress.completedCoords, {
           pane: "routePane",
@@ -1955,7 +2316,6 @@ useEffect(() => {
         }).addTo(routeGroup);
       }
 
-      // Live connector from user GPS dot to snapped point on road
       if (!liveProgress.arrived) {
         L.polyline([liveUserCoords, liveProgress.snappedPoint], {
           pane: "routePane",
@@ -1966,7 +2326,6 @@ useEffect(() => {
         }).addTo(routeGroup);
       }
 
-      // Remaining active segment ahead of the user
       if (!liveProgress.arrived && liveProgress.remainingCoords.length >= 2) {
         L.polyline(liveProgress.remainingCoords, {
           pane: "routePane",
@@ -1987,7 +2346,6 @@ useEffect(() => {
         }).addTo(routeGroup);
       }
     } else {
-      // Standard static route before live GPS lock
       L.polyline([[origin.lat, origin.lng], routeResult.originSnap], {
         pane: "routePane",
         color: connectorColor,
@@ -2015,7 +2373,6 @@ useEffect(() => {
       }).addTo(routeGroup);
     }
 
-    // Destination connector & endpoint markers
     L.polyline(
       [routeResult.destinationSnap, [destination.lat, destination.lng]],
       {
@@ -2043,7 +2400,6 @@ useEffect(() => {
       .bindPopup(`<strong>Destination:</strong> ${destination.label}`)
       .addTo(routeGroup);
 
-    // Fit bounds only once per route pair so live GPS updates don't fight Follow-Me camera
     const routeKey = `${origin.lat.toFixed(5)},${origin.lng.toFixed(5)}->${destination.lat.toFixed(5)},${destination.lng.toFixed(5)}`;
     if (hasFittedRouteKeyRef.current !== routeKey && !followMeRef.current) {
       hasFittedRouteKeyRef.current = routeKey;
@@ -2065,7 +2421,7 @@ useEffect(() => {
 
   const handleSearchChange = (q: string) => {
     setSearchQuery(q);
-    setSearchResults(queryFeatures(resolvedGeoJson, q, 8));
+    setSearchResults(searchCatalog(q, 8));
   };
 
   const handleLocateMe = () => {
@@ -2137,7 +2493,7 @@ useEffect(() => {
       setDestinationQuery(value);
       if (!value.trim()) setDestination(null);
     }
-    setFieldSuggestions(queryFeatures(resolvedGeoJson, value, 6));
+    setFieldSuggestions(searchCatalog(value, 6));
   };
 
   const handleEndpointInputSubmit = (
@@ -2146,7 +2502,7 @@ useEffect(() => {
   ) => {
     e.preventDefault();
     const raw = field === "origin" ? originQuery : destinationQuery;
-    const resolved = resolveEndpointQuery(resolvedGeoJson, raw);
+    const resolved = resolveEndpoint(raw);
     if (!resolved) return;
 
     if (field === "origin") {
@@ -2166,19 +2522,18 @@ useEffect(() => {
 
   const displayedDistance = liveProgress
     ? liveProgress.remainingDistanceMeters
-    : routeResult?.distanceMeters ?? 0;
+    : (routeResult?.distanceMeters ?? 0);
   const displayedDurationSec = liveProgress
     ? liveProgress.remainingDurationSeconds
-    : routeResult?.durationSeconds ?? 0;
+    : (routeResult?.durationSeconds ?? 0);
 
   return (
     <div
+      data-zoom-tier="mid"
       className={`relative ${
         className ?? "h-screen"
       } w-full bg-[#bae6fd] dark:bg-[#0b1220] overflow-hidden select-none transition-colors`}
     >
-     
-
       <style jsx global>{`
         .leaflet-container {
           background-color: ${isSatBg
@@ -2187,6 +2542,7 @@ useEffect(() => {
               ? "#0b1220"
               : "#bae6fd"} !important;
           font-family: inherit;
+          touch-action: pan-x pan-y;
         }
         .leaflet-tile-pane {
           z-index: 200 !important;
@@ -2198,7 +2554,58 @@ useEffect(() => {
           max-height: none !important;
           visibility: visible !important;
         }
-       .dark .leaflet-control-zoom {
+        /* CSS-driven zoom scaling so labels never rebuild DOM nodes on zoom */
+        [data-zoom-tier="xs"] .map-street-label {
+          font-size: 8.5px;
+        }
+        [data-zoom-tier="low"] .map-street-label {
+          font-size: 9.5px;
+        }
+        [data-zoom-tier="mid"] .map-street-label {
+          font-size: 10.5px;
+        }
+        [data-zoom-tier="high"] .map-street-label {
+          font-size: 11.5px;
+        }
+        [data-zoom-tier="xl"] .map-street-label {
+          font-size: 13px;
+        }
+        [data-zoom-tier="xs"] .place-dot {
+          width: 7.5px;
+          height: 7.5px;
+        }
+        [data-zoom-tier="low"] .place-dot {
+          width: 9px;
+          height: 9px;
+        }
+        [data-zoom-tier="mid"] .place-dot {
+          width: 10.5px;
+          height: 10.5px;
+        }
+        [data-zoom-tier="high"] .place-dot {
+          width: 12px;
+          height: 12px;
+        }
+        [data-zoom-tier="xl"] .place-dot {
+          width: 13px;
+          height: 13px;
+        }
+        [data-zoom-tier="xs"] .place-label-text {
+          font-size: 9px;
+        }
+        [data-zoom-tier="low"] .place-label-text {
+          font-size: 10px;
+        }
+        [data-zoom-tier="mid"] .place-label-text {
+          font-size: 11px;
+        }
+        [data-zoom-tier="high"] .place-label-text {
+          font-size: 12px;
+        }
+        [data-zoom-tier="xl"] .place-label-text {
+          font-size: 13px;
+        }
+        .dark .leaflet-control-zoom {
           border-color: #27272a !important;
           box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45) !important;
         }
@@ -2227,11 +2634,12 @@ useEffect(() => {
           background-color: #18181b !important;
           color: #f4f4f5 !important;
           border-color: #27272a !important;
+        }
       `}</style>
       <div ref={containerRef} className="h-full w-full z-0" />
 
       {/* Top Search, Turn-by-Turn Banner & Action Bar */}
-      <div className="absolute top-3 left-3 right-3 z-1000 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+      <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-wrap items-start justify-between gap-2 pointer-events-none">
         <div className="flex flex-col gap-2 w-full max-w-sm pointer-events-auto">
           <div className="relative w-full">
             <div className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 px-3 py-2.5">
@@ -2270,6 +2678,7 @@ useEffect(() => {
                           description: item.description,
                           lat: item.lat,
                           lng: item.lng,
+                          listing: item.listing,
                         });
                       }}
                       className="w-full text-left px-3.5 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-zinc-800/80 flex items-center justify-between"
@@ -2288,7 +2697,7 @@ useEffect(() => {
             )}
           </div>
 
-          {/* Live Turn-by-Turn Upcoming Maneuver Pill (stacked cleanly below search) */}
+          {/* Live Turn-by-Turn Upcoming Maneuver Pill */}
           {routeResult &&
             liveProgress &&
             activeStep &&
@@ -2333,7 +2742,7 @@ useEffect(() => {
 
         <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {/* 3-Way Map Style Switcher: Vector | Satellite | Hybrid */}
+            {/* Map Style Switcher: Vector | Satellite */}
             <div
               className="flex items-center bg-white/95 dark:bg-zinc-900/95 backdrop-blur p-1 rounded-xl shadow-md border border-slate-200 dark:border-zinc-800 text-xs font-semibold"
               role="group"
@@ -2343,7 +2752,6 @@ useEffect(() => {
                 [
                   { id: "vector", label: "Vector" },
                   { id: "satellite", label: "Satellite" },
-                  // { id: "hybrid", label: "Hybrid" },
                 ] as const
               ).map(({ id, label }) => (
                 <button
@@ -2431,26 +2839,49 @@ useEffect(() => {
           )}
         </div>
       </div>
+
       {/* Bottom Pin-Drop Information & Navigation Card */}
       {selectedPin && (
-        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-1000 w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4">
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] w-[calc(100%-1.5rem)] max-w-md bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-zinc-800 p-4 max-h-[65vh] overflow-y-auto">
+          {selectedPin.listing?.images?.[0]?.url && (
+            <div className="mb-3 overflow-hidden rounded-xl border border-slate-200/80 dark:border-zinc-800 h-32 w-full">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={selectedPin.listing.images[0].url}
+                alt={selectedPin.listing.images[0].alt || selectedPin.name}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3 min-w-0">
               <div className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-100 dark:border-rose-900/60 flex items-center justify-center shrink-0 mt-0.5">
                 <MapPin className="h-5 w-5 text-rose-600 dark:text-rose-400" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100 truncate">
                     {selectedPin.name}
                   </h3>
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 shrink-0">
                     {selectedPin.category}
                   </span>
+                  {selectedPin.listing?.subcategory &&
+                    selectedPin.listing.subcategory !== "default" && (
+                      <span className="text-[10px] uppercase font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 shrink-0">
+                        {selectedPin.listing.subcategory}
+                      </span>
+                    )}
                 </div>
                 {selectedPin.description && (
-                  <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 line-clamp-2">
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 mt-1 line-clamp-3">
                     {selectedPin.description}
+                  </p>
+                )}
+                {selectedPin.listing?.contact_info?.address && (
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+                    {selectedPin.listing.contact_info.address}
                   </p>
                 )}
                 <p className="text-[11px] font-mono text-slate-400 dark:text-zinc-500 mt-1">
@@ -2468,6 +2899,55 @@ useEffect(() => {
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {selectedPin.listing?.contact_info && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+              {selectedPin.listing.contact_info.phone && (
+                <a
+                  href={`tel:${selectedPin.listing.contact_info.phone.replace(/\s+/g, "")}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                >
+                  <Phone className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  {selectedPin.listing.contact_info.phone}
+                </a>
+              )}
+              {selectedPin.listing.contact_info.whatsapp && (
+                <a
+                  href={`https://wa.me/${selectedPin.listing.contact_info.whatsapp.replace(/[^\d]/g, "")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                >
+                  <Phone className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  WhatsApp
+                </a>
+              )}
+              {selectedPin.listing.contact_info.email && (
+                <a
+                  href={`mailto:${selectedPin.listing.contact_info.email}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                >
+                  <Mail className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                  Email
+                </a>
+              )}
+              {selectedPin.listing.contact_info.socials
+                ?.filter((s) => Boolean(s.link))
+                .slice(0, 2)
+                .map((social, idx) => (
+                  <a
+                    key={idx}
+                    href={social.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-800/70 px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  >
+                    <Globe className="h-3 w-3 text-slate-500 dark:text-zinc-400" />
+                    {social.name || "Website"}
+                  </a>
+                ))}
+            </div>
+          )}
 
           <div className="mt-3 pt-3 border-t border-slate-100 dark:border-zinc-800 flex items-center gap-2">
             <button
@@ -2490,9 +2970,9 @@ useEffect(() => {
         </div>
       )}
 
-      {/* Directions Drawer with Searchable Start & Destination Queries */}
+      {/* Directions Drawer */}
       {showDirections && (
-        <div className="absolute top-16 right-3 z-1000 w-80 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-800 overflow-visible">
+        <div className="absolute top-16 right-3 z-[1000] w-80 bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-slate-200 dark:border-zinc-800 overflow-visible">
           <div className="p-3 bg-slate-50 dark:bg-zinc-900/90 border-b border-slate-200 dark:border-zinc-800 rounded-t-2xl flex items-center justify-between">
             <span className="text-xs font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
               <Compass className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -2578,9 +3058,7 @@ useEffect(() => {
                   value={originQuery}
                   onFocus={() => {
                     setActiveField("origin");
-                    setFieldSuggestions(
-                      queryFeatures(resolvedGeoJson, originQuery, 6),
-                    );
+                    setFieldSuggestions(searchCatalog(originQuery, 6));
                   }}
                   onChange={(e) =>
                     handleEndpointInputChange("origin", e.target.value)
@@ -2603,7 +3081,7 @@ useEffect(() => {
               </form>
 
               {activeField === "origin" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-1100 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button
@@ -2659,9 +3137,7 @@ useEffect(() => {
                   value={destinationQuery}
                   onFocus={() => {
                     setActiveField("destination");
-                    setFieldSuggestions(
-                      queryFeatures(resolvedGeoJson, destinationQuery, 6),
-                    );
+                    setFieldSuggestions(searchCatalog(destinationQuery, 6));
                   }}
                   onChange={(e) =>
                     handleEndpointInputChange("destination", e.target.value)
@@ -2684,7 +3160,7 @@ useEffect(() => {
               </form>
 
               {activeField === "destination" && fieldSuggestions.length > 0 && (
-                <ul className="absolute left-0 right-0 mt-1 z-1100 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
+                <ul className="absolute left-0 right-0 mt-1 z-[1100] bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-slate-200 dark:border-zinc-800 divide-y divide-slate-100 dark:divide-zinc-800 max-h-44 overflow-y-auto">
                   {fieldSuggestions.map((item) => (
                     <li key={item.id}>
                       <button

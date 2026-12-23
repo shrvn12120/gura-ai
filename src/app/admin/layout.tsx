@@ -1,5 +1,5 @@
-import { AppSidebar } from "@/components/app-sidebar"
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { AppSidebar } from "@/components/app-sidebar";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Metadata } from "next";
 import Script from "next/script";
 import { Suspense } from "react";
@@ -27,10 +27,11 @@ function LayoutSkeleton() {
       <div className="w-65 h-full border-r bg-muted/20 p-4 space-y-6 hidden md:block animate-pulse">
         {/* Logo / Header area */}
         <div className="h-8 bg-muted rounded-md w-3/4 mb-8" />
-        
+
         {/* Navigation group */}
         <div className="space-y-4">
-          <div className="h-4 bg-muted rounded-md w-1/3" /> {/* Section Title */}
+          <div className="h-4 bg-muted rounded-md w-1/3" />{" "}
+          {/* Section Title */}
           <div className="h-9 bg-muted/60 rounded-md w-full" />
           <div className="h-9 bg-muted/60 rounded-md w-full" />
           <div className="h-9 bg-muted/60 rounded-md w-full" />
@@ -48,8 +49,10 @@ function LayoutSkeleton() {
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Top Header / Trigger bar */}
         <div className="h-14 border-b flex items-center px-6 gap-4 animate-pulse">
-          <div className="h-8 w-8 bg-muted rounded-md" /> {/* Fake Sidebar Trigger */}
-          <div className="h-4 bg-muted rounded-md w-32" /> {/* Breadcrumb / Title */}
+          <div className="h-8 w-8 bg-muted rounded-md" />{" "}
+          {/* Fake Sidebar Trigger */}
+          <div className="h-4 bg-muted rounded-md w-32" />{" "}
+          {/* Breadcrumb / Title */}
         </div>
 
         {/* Inner Content Area */}
@@ -81,23 +84,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <SidebarProvider>
         <AppSidebar />
         <div className="bg-zinc-50  dark:bg-accent w-full">
-           <SidebarTrigger />
- <div className="w-full space-y-6 flex flex-col items-center mx-auto p-6 overflow-auto">
-         
-          {children}
-          {/* <Script  src="http://localhost:3000/widget.js"
+          <SidebarTrigger />
+          <div className="w-full space-y-6 flex flex-col items-center mx-auto p-6 overflow-auto">
+            {children}
+            {/* <Script  src="http://localhost:3000/widget.js"
           data-url="http://localhost:3000"
      data-agent="explore-guraidhoo-website"
      data-color="#42a9cd"
      data-mode="dark"
      /> */}
-
-    
-
+          </div>
         </div>
-        </div>
-       
       </SidebarProvider>
     </Suspense>
-  )
+  );
 }

@@ -1,5 +1,6 @@
 import { CATEGORY_META_CONFIGS, getListingsById } from "@/app/action";
 import ListingForm, { ListingFormData } from "@/components/admin/ListingForm";
+import ListingMapLinker from "@/components/admin/ListingMapLinker";
 import { Spinner } from "@/components/ui/spinner";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -38,8 +39,12 @@ async function EditListingPage({ params }: EditPageProps) {
   return(
      
 
-           <div className='w-full'>
+           <div className='w-full space-y-6'>
           <ListingForm initialData={preparedData} categories={x}/>
+          <ListingMapLinker
+            listingId={String(rawListing.id)}
+            listingTitle={String(rawListing.title || "")}
+          />
           </div>
         
        

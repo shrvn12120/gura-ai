@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, Building2, BookOpen, MessageCircleMoreIcon, QrCode } from "lucide-react";
+import { LayoutDashboard, Building2, BookOpen, MessageCircleMoreIcon, QrCode, LucideNavigation2 } from "lucide-react";
 import { ThemeChanger } from "../theme-toggle";
 import { useEffect, useState } from "react";
 
@@ -74,7 +74,13 @@ export default function SidebarMenu() {
       icon: MessageCircleMoreIcon,
       active: pathname === "/admin/conversations",
     },
-    // conversations
+     {
+      label: "Map Editor",
+      href: "/admin/map-editor",
+      icon: LucideNavigation2,
+      active: pathname === "/admin/map-editor",
+    },
+   
   ];
   return (
     <aside className="w-64 h-screen border-r bg-card text-card-foreground p-4 flex flex-col justify-between">

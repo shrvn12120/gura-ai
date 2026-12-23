@@ -9,7 +9,7 @@
         "category": "land",
         "description": "",
         "fillColor": "#7c7e7d",
-        "updatedAt": "2026-12-20T06:55:35.079Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -488,8 +488,8 @@
               3.901931
             ],
             [
-              73.469892,
-              3.901334
+              73.469908,
+              3.901326
             ],
             [
               73.469484,
@@ -539,7 +539,7 @@
         "category": "building",
         "description": "",
         "fillColor": "#3b82f6",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -581,7 +581,7 @@
         "category": "building",
         "description": "",
         "fillColor": "#51f73b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -619,7 +619,7 @@
         "category": "building",
         "description": "",
         "fillColor": "#3b82f6",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -657,7 +657,7 @@
         "category": "building",
         "description": "",
         "fillColor": "#d41111",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -695,7 +695,7 @@
         "category": "building",
         "description": "",
         "fillColor": "#3b82f6",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -741,7 +741,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1021,7 +1021,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1057,7 +1057,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1081,7 +1081,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1141,7 +1141,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1209,7 +1209,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1265,7 +1265,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1275,20 +1275,20 @@
             3.898612
           ],
           [
-            73.467926,
+            73.467923,
             3.899437
           ],
           [
-            73.467934,
-            3.899544
+            73.467915,
+            3.899549
           ],
           [
             73.467907,
             3.899686
           ],
           [
-            73.46792,
-            3.899868
+            73.467909,
+            3.89996
           ],
           [
             73.467942,
@@ -1313,7 +1313,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1327,7 +1327,7 @@
             3.899814
           ],
           [
-            73.467926,
+            73.467923,
             3.899437
           ]
         ]
@@ -1341,7 +1341,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1401,7 +1401,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1445,7 +1445,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1485,7 +1485,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1513,7 +1513,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1591,12 +1591,12 @@
             3.902065
           ],
           [
-            73.470004,
-            3.902287
+            73.469953,
+            3.902225
           ],
           [
-            73.470208,
-            3.902526
+            73.469953,
+            3.902225
           ]
         ]
       }
@@ -1609,7 +1609,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1657,7 +1657,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1681,7 +1681,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1729,7 +1729,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1785,7 +1785,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1813,7 +1813,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1837,7 +1837,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1877,7 +1877,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1933,7 +1933,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1973,7 +1973,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -1991,8 +1991,8 @@
             3.899959
           ],
           [
-            73.468765,
-            3.899937
+            73.468744,
+            3.899865
           ]
         ]
       }
@@ -2005,7 +2005,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2045,13 +2045,13 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
         "coordinates": [
           [
-            73.467926,
+            73.467923,
             3.899437
           ],
           [
@@ -2069,7 +2069,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2105,7 +2105,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2133,7 +2133,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2161,7 +2161,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2185,7 +2185,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2209,7 +2209,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2253,7 +2253,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2277,7 +2277,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2313,7 +2313,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2341,7 +2341,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2369,7 +2369,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2421,7 +2421,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2445,7 +2445,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2473,7 +2473,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2505,7 +2505,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2529,7 +2529,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2561,7 +2561,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2585,7 +2585,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2609,7 +2609,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2633,7 +2633,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2697,7 +2697,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2721,7 +2721,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2769,7 +2769,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2793,7 +2793,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2821,7 +2821,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2853,7 +2853,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2877,7 +2877,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2901,7 +2901,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2925,14 +2925,14 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
         "coordinates": [
           [
-            73.4671,
-            3.900228
+            73.467255,
+            3.900082
           ],
           [
             73.467532,
@@ -2949,7 +2949,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -2981,7 +2981,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -3005,7 +3005,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -3029,7 +3029,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -3039,8 +3039,8 @@
             3.899959
           ],
           [
-            73.46792,
-            3.899868
+            73.467909,
+            3.899902
           ]
         ]
       }
@@ -3053,7 +3053,7 @@
         "category": "street",
         "description": "",
         "fillColor": "#f59e0b",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "LineString",
@@ -3077,15 +3077,15 @@
         "category": "building",
         "description": "",
         "fillColor": "#3b82f6",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
         "coordinates": [
           [
             [
-              73.4671,
-              3.900228
+              73.467066,
+              3.900185
             ],
             [
               73.466646,
@@ -3100,12 +3100,12 @@
               3.898612
             ],
             [
-              73.467926,
-              3.899437
+              73.467851,
+              3.899439
             ],
             [
-              73.4671,
-              3.900228
+              73.467066,
+              3.900185
             ]
           ]
         ]
@@ -3119,7 +3119,7 @@
         "category": "land",
         "description": "",
         "fillColor": "#dcfce7",
-        "updatedAt": "2026-12-20T06:55:35.080Z"
+        "updatedAt": "2026-12-20T18:40:54.414Z"
       },
       "geometry": {
         "type": "Polygon",
@@ -3144,6 +3144,44 @@
             [
               73.46802,
               3.899437
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "building-1797791721517",
+        "name": "Futsal ground",
+        "category": "land",
+        "description": "",
+        "fillColor": "#dcfce7",
+        "updatedAt": "2026-12-21T15:47:03.919Z"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              73.468363,
+              3.899892
+            ],
+            [
+              73.468403,
+              3.899462
+            ],
+            [
+              73.468142,
+              3.899445
+            ],
+            [
+              73.468114,
+              3.899868
+            ],
+            [
+              73.468363,
+              3.899892
             ]
           ]
         ]

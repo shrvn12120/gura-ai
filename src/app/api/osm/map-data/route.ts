@@ -1,62 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs/promises";
-import path from "path";
+import {
+  getMapFeatureCollection,
+  saveMapFeatureCollection,
+  type GeoJsonFeatureCollection,
+} from "@/lib/mapFeatures";
 
-const DATA_DIR = path.join(process.cwd(), "src", "data");
-const DATA_FILE = path.join(DATA_DIR, "custom-map.geojson");
-
-const EMPTY_COLLECTION = {
+const EMPTY_COLLECTION: GeoJsonFeatureCollection = {
   type: "FeatureCollection",
   features: [],
 };
 
-async function ensureDataFile() {
-  try {
-    await fs.access(DATA_FILE);
-  } catch {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DATA_FILE, JSON.stringify(EMPTY_COLLECTION, null, 2), "utf-8");
-  }
-}
-
 export async function GET() {
   try {
-    await ensureDataFile();
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return NextResponse.json(JSON.parse(raw));
+    const collection = await getMapFeatureCollection();
+    console.log(collection.features[4])
+    return NextResponse.json(collection);
   } catch (error) {
-    console.error("Failed to read custom map GeoJSON:", error);
+    console.error("Failed to read map features from database:", error);
     return NextResponse.json(EMPTY_COLLECTION, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
-  // Block file-system writes in production builds
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json(
-      { error: "Map editing is disabled in production." },
-      { status: 403 }
-    );
-  }
-
   try {
-    const body = await req.json();
+    const body = (await req.json()) as GeoJsonFeatureCollection;
     if (body?.type !== "FeatureCollection" || !Array.isArray(body?.features)) {
       return NextResponse.json(
         { error: "Invalid GeoJSON FeatureCollection payload." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    await ensureDataFile();
-    await fs.writeFile(DATA_FILE, JSON.stringify(body, null, 2), "utf-8");
+    const count = await saveMapFeatureCollection(body);
 
     return NextResponse.json({
       saved: true,
-      count: body.features.length,
+      count,
     });
   } catch (error) {
-    console.error("Failed to save custom map GeoJSON:", error);
-    return NextResponse.json({ error: "Failed to save map data." }, { status: 500 });
+    console.error("Failed to save map features to database:", error);
+    return NextResponse.json(
+      { error: "Failed to save map data." },
+      { status: 500 },
+    );
   }
 }

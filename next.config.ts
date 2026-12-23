@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  allowedDevOrigins: ['10d6-124-195-202-155.ngrok-free.app',"*.ngrok-free.app"],
+  allowedDevOrigins: ["*.ngrok-free.app","192.168.18.157"],
   compress: false,
     experimental: {
     hideLogsAfterAbort: true,

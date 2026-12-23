@@ -18,6 +18,10 @@ import {
   Route,
   Building2,
   Mountain,
+  Waves,
+  TrainFront,
+  Pentagon,
+  Zap,
   Image as ImageIcon,
   Check,
   Search,
@@ -25,9 +29,61 @@ import {
   AlertCircle,
   Lock,
   Unlock,
+  ChevronUp,
+  ChevronDown,
+  SlidersHorizontal,
 } from "lucide-react";
 
-export type FeatureCategory = "land" | "building" | "street" | "place";
+export const FEATURE_CATEGORIES = [
+  "land",
+  "water",
+  "street",
+  "transit",
+  "building",
+  "boundary",
+  "utility",
+  "place",
+] as const;
+
+export type FeatureCategory = (typeof FEATURE_CATEGORIES)[number];
+
+const POINT_CATEGORIES: FeatureCategory[] = ["place"];
+const LINE_CATEGORIES: FeatureCategory[] = ["street", "transit", "utility"];
+const POLYGON_CATEGORIES: FeatureCategory[] = [
+  "land",
+  "water",
+  "building",
+  "boundary",
+];
+
+export const CATEGORY_META: Record<
+  FeatureCategory,
+  { label: string; plural: string; color: string }
+> = {
+  land: { label: "Land / Park", plural: "Lands", color: "#10b981" },
+  water: { label: "Water", plural: "Water", color: "#06b6d4" },
+  street: { label: "Street", plural: "Streets", color: "#f59e0b" },
+  transit: { label: "Transit", plural: "Transit", color: "#8b5cf6" },
+  building: { label: "Building", plural: "Buildings", color: "#3b82f6" },
+  boundary: { label: "Boundary", plural: "Boundaries", color: "#64748b" },
+  utility: { label: "Utility", plural: "Utilities", color: "#ec4899" },
+  place: { label: "Place / POI", plural: "Places", color: "#ef4444" },
+};
+
+export const CATEGORY_COLORS: Record<FeatureCategory, string> = {
+  land: "#10b981",     // Emerald 500
+  water: "#06b6d4",    // Cyan 500
+  street: "#f59e0b",   // Amber 500
+  transit: "#8b5cf6",  // Violet 500
+  building: "#3b82f6", // Blue 500
+  boundary: "#64748b", // Slate 500
+  utility: "#ec4899",  // Pink 500
+  place: "#ef4444",    // Red 500
+};
+
+const DEFAULT_VISIBLE_LAYERS = Object.fromEntries(
+  FEATURE_CATEGORIES.map((cat) => [cat, true])
+) as Record<FeatureCategory, boolean>;
 
 interface DevMapEditorProps {
   geoJsonUrl?: string;
@@ -40,13 +96,6 @@ interface DevMapEditorProps {
 const EMPTY_FC: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
   features: [],
-};
-
-const CATEGORY_COLORS: Record<FeatureCategory, string> = {
-  land: "#dcfce7",
-  building: "#3b82f6",
-  street: "#f59e0b",
-  place: "#ef4444",
 };
 
 function fixLeafletIcons() {
@@ -72,6 +121,62 @@ function haversineMeters(a: [number, number], b: [number, number]): number {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+function inferCategory(
+  shape: string,
+  activeCategory: FeatureCategory
+): FeatureCategory {
+  if (shape === "Marker" || shape === "CircleMarker") {
+    return POINT_CATEGORIES.includes(activeCategory) ? activeCategory : "place";
+  }
+  if (shape === "Line") {
+    return LINE_CATEGORIES.includes(activeCategory) ? activeCategory : "street";
+  }
+  return POLYGON_CATEGORIES.includes(activeCategory)
+    ? activeCategory
+    : "building";
+}
+
+function getFeatureStyle(
+  cat: FeatureCategory,
+  fillColor: string,
+  isSelected: boolean
+): L.PathOptions {
+  if (LINE_CATEGORIES.includes(cat)) {
+    return {
+      color: isSelected ? "#ef4444" : fillColor,
+      weight: isSelected ? 7 : cat === "street" ? 5 : 4,
+      opacity: 0.95,
+      dashArray: cat === "transit" ? "6 6" : cat === "utility" ? "3 5" : undefined,
+    };
+  }
+
+  if (cat === "boundary") {
+    return {
+      color: isSelected ? "#ef4444" : fillColor,
+      weight: isSelected ? 3 : 2,
+      dashArray: "6 4",
+      fillColor,
+      fillOpacity: 0.06,
+    };
+  }
+
+  if (cat === "land" || cat === "water") {
+    return {
+      color: isSelected ? "#ef4444" : fillColor,
+      weight: isSelected ? 3 : 1.5,
+      fillColor,
+      fillOpacity: cat === "water" ? 0.55 : 0.45,
+    };
+  }
+
+  return {
+    color: isSelected ? "#ef4444" : "#1d4ed8",
+    weight: isSelected ? 3 : 1.5,
+    fillColor,
+    fillOpacity: 0.65,
+  };
+}
+
 export default function DevMapEditor({
   geoJsonUrl = "/api/custom-map",
   initialGeoJson,
@@ -85,7 +190,7 @@ export default function DevMapEditor({
   const junctionLayerRef = useRef<L.LayerGroup | null>(null);
   const baseTileRef = useRef<L.TileLayer | null>(null);
 
-  // Interactive Reference Overlay Refs (Image + Aspect-Locked 4 Corner Handles + Center Move Handle + Border)
+  // Interactive Reference Overlay Refs
   const overlayLayerRef = useRef<L.ImageOverlay | null>(null);
   const overlayControlsGroupRef = useRef<L.LayerGroup | null>(null);
   const overlayBoundsRef = useRef<L.LatLngBounds | null>(null);
@@ -102,6 +207,11 @@ export default function DevMapEditor({
 
   const [activeCategory, setActiveCategory] =
     useState<FeatureCategory>("street");
+  const activeCategoryRef = useRef<FeatureCategory>("street");
+  useEffect(() => {
+    activeCategoryRef.current = activeCategory;
+  }, [activeCategory]);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [filterCategory, setFilterCategory] = useState<
@@ -110,14 +220,12 @@ export default function DevMapEditor({
 
   const [visibleLayers, setVisibleLayers] = useState<
     Record<FeatureCategory, boolean>
-  >({
-    land: true,
-    building: true,
-    street: true,
-    place: true,
-  });
+  >(DEFAULT_VISIBLE_LAYERS);
   const [showJunctions, setShowJunctions] = useState(true);
   const [showBaseTiles, setShowBaseTiles] = useState(false);
+
+  // Mobile-first drawer state (collapsed by default on mobile so map gets full viewport)
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
   const [overlayOpacity, setOverlayOpacity] = useState(0.5);
   const [hasOverlay, setHasOverlay] = useState(false);
@@ -173,20 +281,18 @@ export default function DevMapEditor({
       if (typeof layer.toGeoJSON !== "function") return;
       const gj = layer.toGeoJSON() as GeoJSON.Feature;
       const props = layer.feature?.properties || {};
+      const cat =
+        (props.category as FeatureCategory) || activeCategoryRef.current;
       updatedFeatures.push({
         type: "Feature",
         properties: {
           id:
             props.id ||
             `feat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: props.name || "New Feature",
-          category: props.category || activeCategory,
+          name: props.name || `New ${CATEGORY_META[cat].label}`,
+          category: cat,
           description: props.description || "",
-          fillColor:
-            props.fillColor ||
-            CATEGORY_COLORS[
-              (props.category as FeatureCategory) || activeCategory
-            ],
+          fillColor: props.fillColor || CATEGORY_COLORS[cat],
           updatedAt: new Date().toISOString(),
         },
         geometry: gj.geometry,
@@ -202,7 +308,7 @@ export default function DevMapEditor({
       type: "FeatureCollection",
       features: [...hiddenFeatures, ...updatedFeatures],
     });
-  }, [activeCategory, commitGeoJson, geoJson.features, visibleLayers]);
+  }, [commitGeoJson, geoJson.features, visibleLayers]);
 
   const renderLayersFromState = useCallback(
     (fc: GeoJSON.FeatureCollection) => {
@@ -220,18 +326,21 @@ export default function DevMapEditor({
       >();
 
       fc.features.forEach((feat, index) => {
+        const rawCat = feat.properties?.category as FeatureCategory | undefined;
         const cat: FeatureCategory =
-          feat.properties?.category ||
-          (feat.geometry.type === "Point"
+          rawCat && FEATURE_CATEGORIES.includes(rawCat)
+            ? rawCat
+            : feat.geometry.type === "Point"
             ? "place"
             : feat.geometry.type === "LineString"
             ? "street"
-            : "building");
+            : "building";
 
         if (!visibleLayers[cat]) return;
 
         const id = feat.properties?.id || `feat-${index}`;
-        const name = feat.properties?.name || `Untitled ${cat}`;
+        const name =
+          feat.properties?.name || `Untitled ${CATEGORY_META[cat].label}`;
         const fillColor = feat.properties?.fillColor || CATEGORY_COLORS[cat];
         const isSelected = id === selectedId;
 
@@ -245,35 +354,13 @@ export default function DevMapEditor({
         }
 
         const leafletLayer = L.geoJSON(feat, {
-          style: () => {
-            if (cat === "street") {
-              return {
-                color: isSelected ? "#ef4444" : fillColor,
-                weight: isSelected ? 7 : 5,
-                opacity: 0.95,
-              };
-            }
-            if (cat === "land") {
-              return {
-                color: isSelected ? "#ef4444" : "#94a3b8",
-                weight: isSelected ? 3 : 1.5,
-                fillColor,
-                fillOpacity: 0.85,
-              };
-            }
-            return {
-              color: isSelected ? "#ef4444" : "#1d4ed8",
-              weight: isSelected ? 3 : 1.5,
-              fillColor,
-              fillOpacity: 0.65,
-            };
-          },
+          style: () => getFeatureStyle(cat, fillColor, isSelected),
           pointToLayer: (_f, latlng) =>
             L.circleMarker(latlng, {
-              radius: isSelected ? 9 : 7,
+              radius: isSelected ? 10 : 8,
               color: "#ffffff",
               weight: 2,
-              fillColor: isSelected ? "#f59e0b" : "#ef4444",
+              fillColor: isSelected ? "#f59e0b" : fillColor,
               fillOpacity: 1,
             }),
         });
@@ -290,7 +377,7 @@ export default function DevMapEditor({
             },
           };
 
-          subLayer.bindTooltip(`${name} (${cat})`, {
+          subLayer.bindTooltip(`${name} (${CATEGORY_META[cat].label})`, {
             permanent: false,
             direction: "top",
           });
@@ -298,6 +385,7 @@ export default function DevMapEditor({
           subLayer.on("click", (e: L.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e);
             setSelectedId(id);
+            setMobileSheetOpen(true);
           });
 
           subLayer.on("pm:edit pm:dragend pm:cut", () => {
@@ -347,8 +435,6 @@ export default function DevMapEditor({
       }
     ).addTo(map);
 
-
-
     baseTileRef.current = tiles;
 
     const overlayControlsGroup = L.layerGroup().addTo(map);
@@ -388,31 +474,33 @@ export default function DevMapEditor({
 
     map.on("pm:create", (e: any) => {
       const layer = e.layer;
-      const inferredCategory: FeatureCategory =
-        e.shape === "Marker"
-          ? "place"
-          : e.shape === "Line"
-          ? "street"
-          : activeCategory === "land"
-          ? "land"
-          : "building";
-
+      const inferredCategory = inferCategory(
+        e.shape,
+        activeCategoryRef.current
+      );
+      const color = CATEGORY_COLORS[inferredCategory];
       const newId = `${inferredCategory}-${Date.now()}`;
+
       layer.feature = {
         type: "Feature",
         properties: {
           id: newId,
-          name: `New ${inferredCategory}`,
+          name: `New ${CATEGORY_META[inferredCategory].label}`,
           category: inferredCategory,
           description: "",
-          fillColor: CATEGORY_COLORS[inferredCategory],
+          fillColor: color,
           updatedAt: new Date().toISOString(),
         },
         geometry: layer.toGeoJSON().geometry,
       };
 
+      if ("setStyle" in layer && typeof layer.setStyle === "function") {
+        layer.setStyle(getFeatureStyle(inferredCategory, color, false));
+      }
+
       editableGroup.addLayer(layer);
       setSelectedId(newId);
+      setMobileSheetOpen(true);
       syncFromMapToState();
     });
 
@@ -429,6 +517,14 @@ export default function DevMapEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-invalidate Leaflet map size whenever the mobile bottom sheet expands/collapses
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [mobileSheetOpen]);
 
   useEffect(() => {
     renderLayersFromState(geoJson);
@@ -461,19 +557,20 @@ export default function DevMapEditor({
 
       if (locked) return;
 
+      // Larger touch-friendly handles for mobile screens
       const cornerIcon = (cursor: string) =>
         L.divIcon({
           className: "overlay-resize-handle",
-          html: `<div style="width:14px;height:14px;background:#f59e0b;border:2px solid #ffffff;border-radius:3px;box-shadow:0 1px 4px rgba(0,0,0,0.6);cursor:${cursor};"></div>`,
-          iconSize: [14, 14],
-          iconAnchor: [7, 7],
+          html: `<div style="width:18px;height:18px;background:#f59e0b;border:2px solid #ffffff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,0.6);cursor:${cursor};"></div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
         });
 
       const moveIcon = L.divIcon({
         className: "overlay-move-handle",
-        html: `<div title="Drag to move overlay" style="width:26px;height:26px;background:#0f172a;border:2px solid #f59e0b;color:#f59e0b;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.65);cursor:move;font-size:13px;font-weight:bold;">✥</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
+        html: `<div title="Drag to move overlay" style="width:32px;height:32px;background:#0f172a;border:2px solid #f59e0b;color:#f59e0b;border-radius:9999px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.65);cursor:move;font-size:15px;font-weight:bold;">✥</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
       });
 
       const nwMarker = L.marker(bounds.getNorthWest(), {
@@ -512,7 +609,6 @@ export default function DevMapEditor({
         overlayBoundsRef.current = b;
       };
 
-      // Computes aspect-locked bounds relative to a fixed opposite anchor corner
       const resizeFromAnchor = (
         anchor: L.LatLng,
         dragged: L.LatLng,
@@ -537,51 +633,30 @@ export default function DevMapEditor({
         );
       };
 
-      // NW dragged -> SE is fixed anchor
       nwMarker.on("drag", () => {
-        const b = resizeFromAnchor(
-          seMarker.getLatLng(),
-          nwMarker.getLatLng(),
-          1,
-          -1
+        updateAllPositions(
+          resizeFromAnchor(seMarker.getLatLng(), nwMarker.getLatLng(), 1, -1)
         );
-        updateAllPositions(b);
       });
 
-      // NE dragged -> SW is fixed anchor
       neMarker.on("drag", () => {
-        const b = resizeFromAnchor(
-          swMarker.getLatLng(),
-          neMarker.getLatLng(),
-          1,
-          1
+        updateAllPositions(
+          resizeFromAnchor(swMarker.getLatLng(), neMarker.getLatLng(), 1, 1)
         );
-        updateAllPositions(b);
       });
 
-      // SE dragged -> NW is fixed anchor
       seMarker.on("drag", () => {
-        const b = resizeFromAnchor(
-          nwMarker.getLatLng(),
-          seMarker.getLatLng(),
-          -1,
-          1
+        updateAllPositions(
+          resizeFromAnchor(nwMarker.getLatLng(), seMarker.getLatLng(), -1, 1)
         );
-        updateAllPositions(b);
       });
 
-      // SW dragged -> NE is fixed anchor
       swMarker.on("drag", () => {
-        const b = resizeFromAnchor(
-          neMarker.getLatLng(),
-          swMarker.getLatLng(),
-          -1,
-          -1
+        updateAllPositions(
+          resizeFromAnchor(neMarker.getLatLng(), swMarker.getLatLng(), -1, -1)
         );
-        updateAllPositions(b);
       });
 
-      // Center move handler
       let prevCenter = bounds.getCenter();
       centerMarker.on("dragstart", () => {
         prevCenter = centerMarker.getLatLng();
@@ -647,7 +722,7 @@ export default function DevMapEditor({
       setOverlayLocked(false);
       overlayLockedRef.current = false;
       syncOverlayControls(initialBounds, false);
-      notify("Trace image added — aspect-locked corners & ✥ move active");
+      notify("Trace image added — drag corners or ✥ to align");
     };
     img.src = url;
     e.target.value = "";
@@ -688,12 +763,16 @@ export default function DevMapEditor({
     if (!map) return;
     // @ts-ignore
     map.pm.disableDraw();
-    // @ts-ignore
-    if (cat === "place") map.pm.enableDraw("Marker");
-    // @ts-ignore
-    else if (cat === "street") map.pm.enableDraw("Line");
-    // @ts-ignore
-    else map.pm.enableDraw("Polygon");
+    if (POINT_CATEGORIES.includes(cat)) {
+      // @ts-ignore
+      map.pm.enableDraw("Marker");
+    } else if (LINE_CATEGORIES.includes(cat)) {
+      // @ts-ignore
+      map.pm.enableDraw("Line");
+    } else {
+      // @ts-ignore
+      map.pm.enableDraw("Polygon");
+    }
   };
 
   const handleSnapAndConnectRoads = () => {
@@ -907,82 +986,87 @@ export default function DevMapEditor({
     return name.includes(searchTerm.toLowerCase());
   });
 
+  const QUICK_DRAW_TOOLS: {
+    cat: FeatureCategory;
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
+    { cat: "street", label: "Road", icon: <Route className="h-3.5 w-3.5" /> },
+    {
+      cat: "building",
+      label: "Building",
+      icon: <Building2 className="h-3.5 w-3.5" />,
+    },
+    { cat: "land", label: "Land", icon: <Mountain className="h-3.5 w-3.5" /> },
+    { cat: "water", label: "Water", icon: <Waves className="h-3.5 w-3.5" /> },
+    {
+      cat: "transit",
+      label: "Transit",
+      icon: <TrainFront className="h-3.5 w-3.5" />,
+    },
+    {
+      cat: "boundary",
+      label: "Boundary",
+      icon: <Pentagon className="h-3.5 w-3.5" />,
+    },
+    { cat: "utility", label: "Utility", icon: <Zap className="h-3.5 w-3.5" /> },
+    { cat: "place", label: "Place", icon: <MapPin className="h-3.5 w-3.5" /> },
+  ];
+
   return (
-    <div className="flex h-screen w-full bg-slate-950 text-slate-100 overflow-hidden">
-      <div className="relative flex-1 h-full bg-[#bae6fd]">
+    <div className="flex flex-col lg:flex-row h-[100dvh] lg:h-[90vh] w-full overflow-hidden lg:rounded-2xl border border-border bg-background text-foreground">
+      {/* Map Viewport */}
+      <div className="relative flex-1 min-h-[45dvh] w-full">
         <div ref={containerRef} className="h-full w-full z-0" />
 
-        {/* Top Quick-Draw & Road Connectivity Toolbar */}
-        <div className="absolute top-3 left-14 right-3 z-1000 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-          <div className="flex items-center gap-1.5 bg-slate-900/95 backdrop-blur border border-slate-700 p-1.5 rounded-xl shadow-xl pointer-events-auto">
-            <button
-              type="button"
-              onClick={() => handleSelectDrawTool("street")}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                activeCategory === "street"
-                  ? "bg-amber-500 text-slate-950"
-                  : "hover:bg-slate-800 text-slate-200"
-              }`}
-            >
-              <Route className="h-3.5 w-3.5" />
-              Draw Road
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectDrawTool("building")}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                activeCategory === "building"
-                  ? "bg-blue-600 text-white"
-                  : "hover:bg-slate-800 text-slate-200"
-              }`}
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              Draw Building
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectDrawTool("land")}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                activeCategory === "land"
-                  ? "bg-emerald-600 text-white"
-                  : "hover:bg-slate-800 text-slate-200"
-              }`}
-            >
-              <Mountain className="h-3.5 w-3.5" />
-              Draw Land/Park
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectDrawTool("place")}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition ${
-                activeCategory === "place"
-                  ? "bg-red-600 text-white"
-                  : "hover:bg-slate-800 text-slate-200"
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              Add Place
-            </button>
+        {/* Mobile-First Scrollable Top Toolbars */}
+        <div className="absolute top-2.5 left-12 right-2.5 lg:top-3 lg:left-14 lg:right-3 z-[1000] flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-1.5 lg:gap-2 pointer-events-none">
+          {/* Category Draw Tools (Horizontal Touch Strip on Mobile) */}
+          <div className="flex items-center gap-1 bg-card/95 text-card-foreground backdrop-blur border border-border p-1 lg:p-1.5 rounded-xl shadow-lg pointer-events-auto overflow-x-auto no-scrollbar">
+            {QUICK_DRAW_TOOLS.map(({ cat, label, icon }) => {
+              const isActive = activeCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => handleSelectDrawTool(cat)}
+                  style={
+                    isActive
+                      ? { backgroundColor: CATEGORY_COLORS[cat], color: "#ffffff" }
+                      : undefined
+                  }
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-xs font-medium shrink-0 transition-colors ${
+                    isActive
+                      ? "shadow-sm"
+                      : "hover:bg-accent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {icon}
+                  <span>{label}</span>
+                </button>
+              );
+            })}
 
-            <div className="h-5 w-px bg-slate-700 mx-1" />
+            <div className="h-5 w-px bg-border mx-1 shrink-0" />
 
             <button
               type="button"
               onClick={handleSnapAndConnectRoads}
-              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow transition"
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold shadow-sm shrink-0 transition-colors"
               title="Weld road endpoints within 8m and split T-junction intersections"
             >
               <GitMerge className="h-3.5 w-3.5" />
-              Snap & Connect Roads
+              <span>Snap & Connect</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-900/95 backdrop-blur border border-slate-700 p-1.5 rounded-xl shadow-xl pointer-events-auto">
+          {/* History & File Actions */}
+          <div className="flex items-center gap-1 bg-card/95 text-card-foreground backdrop-blur border border-border p-1 lg:p-1.5 rounded-xl shadow-lg pointer-events-auto self-end lg:self-auto overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={handleUndo}
               disabled={historyIndex <= 0}
-              className="p-1.5 rounded-lg hover:bg-slate-800 disabled:opacity-40"
+              className="p-2 lg:p-1.5 rounded-lg hover:bg-accent text-foreground disabled:opacity-40 shrink-0 transition-colors"
               title="Undo"
             >
               <Undo2 className="h-4 w-4" />
@@ -991,17 +1075,17 @@ export default function DevMapEditor({
               type="button"
               onClick={handleRedo}
               disabled={historyIndex >= history.length - 1}
-              className="p-1.5 rounded-lg hover:bg-slate-800 disabled:opacity-40"
+              className="p-2 lg:p-1.5 rounded-lg hover:bg-accent text-foreground disabled:opacity-40 shrink-0 transition-colors"
               title="Redo"
             >
               <Redo2 className="h-4 w-4" />
             </button>
 
-            <div className="h-5 w-px bg-slate-700 mx-1" />
+            <div className="h-5 w-px bg-border mx-0.5 shrink-0" />
 
-            <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-xs cursor-pointer">
-              <Upload className="h-3.5 w-3.5 text-slate-300" />
-              <span>Import</span>
+            <label className="flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg hover:bg-accent text-xs font-medium text-foreground cursor-pointer shrink-0 transition-colors">
+              <Upload className="h-3.5 w-3.5 text-muted-foreground" />
+              <span className="hidden sm:inline">Import</span>
               <input
                 type="file"
                 accept=".json,.geojson"
@@ -1013,341 +1097,383 @@ export default function DevMapEditor({
             <button
               type="button"
               onClick={handleDownloadGeoJson}
-              className="flex items-center gap-1 bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold"
+              className="flex items-center gap-1 bg-secondary hover:bg-secondary/80 text-secondary-foreground border border-border px-2.5 lg:px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold shrink-0 transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
-              Export GeoJSON
+              <span className="hidden sm:inline">Export</span>
             </button>
 
             <button
               type="button"
               onClick={handleSave}
               disabled={isSaving}
-              className="flex items-center gap-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg text-xs font-semibold"
+              className="flex items-center gap-1 bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold shrink-0 transition-colors"
             >
               <Save className="h-3.5 w-3.5" />
-              {isSaving ? "Saving..." : "Save"}
+              <span>{isSaving ? "Saving..." : "Save"}</span>
             </button>
           </div>
         </div>
 
         {/* Road Connectivity Legend */}
-        <div className="absolute bottom-3 left-3 z-1000 bg-slate-900/90 backdrop-blur border border-slate-700 px-3 py-2 rounded-lg text-[11px] flex items-center gap-4 shadow-lg">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 inline-block" />
-            Connected Junction
+        <div className="absolute bottom-2.5 left-2.5 lg:bottom-3 lg:left-3 z-[1000] bg-card/90 text-card-foreground backdrop-blur border border-border px-2.5 py-1.5 lg:px-3 lg:py-2 rounded-lg text-[10px] lg:text-[11px] flex items-center gap-2.5 lg:gap-4 shadow-lg max-w-[calc(100%-56px)]">
+          <span className="flex items-center gap-1.5 text-foreground truncate">
+            <span className="h-2 w-2 lg:h-2.5 lg:w-2.5 rounded-full bg-emerald-500 inline-block shrink-0" />
+            <span className="hidden sm:inline">Connected</span> Junction
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-orange-500 inline-block" />
-            Endpoint / Dead-End
+          <span className="flex items-center gap-1.5 text-foreground truncate">
+            <span className="h-2 w-2 lg:h-2.5 lg:w-2.5 rounded-full bg-orange-500 inline-block shrink-0" />
+            Dead-End
           </span>
           <button
             type="button"
             onClick={() => setShowJunctions((v) => !v)}
-            className="text-blue-400 hover:underline font-medium"
+            className="text-primary hover:underline font-medium shrink-0 transition-colors"
           >
-            {showJunctions ? "Hide Nodes" : "Show Nodes"}
+            {showJunctions ? "Hide" : "Show"}
           </button>
         </div>
 
         {statusMsg && (
-          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-1000 bg-emerald-600 text-white px-4 py-2 rounded-full text-xs font-medium shadow-xl flex items-center gap-1.5">
-            <Check className="h-4 w-4" />
-            {statusMsg}
+          <div className="absolute bottom-12 lg:bottom-14 left-1/2 -translate-x-1/2 z-[1000] bg-emerald-600 text-white px-3.5 py-1.5 lg:px-4 lg:py-2 rounded-full text-xs font-medium shadow-xl flex items-center gap-1.5 whitespace-nowrap max-w-[92vw] truncate">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{statusMsg}</span>
           </div>
         )}
       </div>
 
-      {/* Right GIS Inspector & Layer Panel */}
-      <aside className="w-80 bg-slate-900 border-l border-slate-800 flex flex-col h-full">
-        <div className="p-3 border-b border-slate-800 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5" />
-              Map Layers
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowBaseTiles((v) => !v)}
-              className={`text-[11px] px-2 py-0.5 rounded border ${
-                showBaseTiles
-                  ? "bg-blue-600/20 border-blue-500 text-blue-300"
-                  : "border-slate-700 text-slate-400"
-              }`}
-            >
-              {showBaseTiles ? "OSM Ref: ON" : "OSM Ref: OFF"}
-            </button>
-          </div>
+      {/* GIS Inspector & Layer Panel: Collapsible Bottom Sheet on Mobile, Fixed Right Sidebar on Desktop */}
+      <aside
+        className={`w-full lg:w-80 bg-card text-card-foreground border-t lg:border-t-0 lg:border-l border-border flex flex-col transition-all duration-200 z-20 ${
+          mobileSheetOpen ? "h-[54dvh] lg:h-full" : "h-12 lg:h-full"
+        }`}
+      >
+        {/* Mobile Bottom-Sheet Toggle Header */}
+        <button
+          type="button"
+          onClick={() => setMobileSheetOpen((v) => !v)}
+          className="lg:hidden flex items-center justify-between px-4 h-12 shrink-0 bg-card hover:bg-accent/50 border-b border-border text-xs font-semibold"
+        >
+          <span className="flex items-center gap-2 text-foreground">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+            {selectedFeature
+              ? `Editing: ${selectedFeature.properties?.name || "Feature"}`
+              : `Layers & Features (${geoJson.features.length})`}
+          </span>
+          <span className="flex items-center gap-1 text-muted-foreground text-[11px]">
+            {mobileSheetOpen ? (
+              <>
+                Collapse <ChevronDown className="h-4 w-4" />
+              </>
+            ) : (
+              <>
+                Expand <ChevronUp className="h-4 w-4" />
+              </>
+            )}
+          </span>
+        </button>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            {(["land", "building", "street", "place"] as FeatureCategory[]).map(
-              (cat) => (
+        {/* Scrollable Inspector Body */}
+        <div
+          className={`flex-1 flex flex-col overflow-hidden ${
+            mobileSheetOpen ? "flex" : "hidden lg:flex"
+          }`}
+        >
+          <div className="p-3 border-b border-border space-y-2.5 overflow-y-auto max-h-[45%] lg:max-h-none shrink-0">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 text-foreground">
+                <Layers className="h-3.5 w-3.5 text-muted-foreground" />
+                Map Layers
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowBaseTiles((v) => !v)}
+                className={`text-[11px] px-2.5 py-1 rounded border transition-colors ${
+                  showBaseTiles
+                    ? "bg-primary/15 border-primary/50 text-primary font-medium"
+                    : "bg-muted/50 border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {showBaseTiles ? "OSM Ref: ON" : "OSM Ref: OFF"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {FEATURE_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() =>
                     setVisibleLayers((prev) => ({ ...prev, [cat]: !prev[cat] }))
                   }
-                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs border transition ${
+                  className={`flex items-center justify-between px-2.5 py-2 lg:py-1.5 rounded-lg text-xs border transition-colors ${
                     visibleLayers[cat]
-                      ? "bg-slate-800 border-slate-700 text-slate-100"
-                      : "bg-slate-950 border-slate-800 text-slate-500"
+                      ? "bg-secondary/80 border-border text-secondary-foreground font-medium"
+                      : "bg-background/60 border-border/60 text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <span className="capitalize flex items-center gap-1.5">
+                  <span className="flex items-center gap-1.5 truncate">
                     <span
-                      className="h-2 w-2 rounded-full"
+                      className="h-2 w-2 rounded-full shrink-0"
                       style={{ backgroundColor: CATEGORY_COLORS[cat] }}
                     />
-                    {cat}s
+                    {CATEGORY_META[cat].plural}
                   </span>
                   {visibleLayers[cat] ? (
-                    <Eye className="h-3.5 w-3.5 text-slate-400" />
+                    <Eye className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   ) : (
-                    <EyeOff className="h-3.5 w-3.5 text-slate-600" />
+                    <EyeOff className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
                   )}
                 </button>
-              )
-            )}
-          </div>
+              ))}
+            </div>
 
-          {/* Tracing Image Overlay Controls */}
-          <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg cursor-pointer">
-                <ImageIcon className="h-3.5 w-3.5 text-amber-400" />
-                <span>{hasOverlay ? "Replace Image" : "Add Trace Image"}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleOverlayUpload}
-                  className="hidden"
-                />
-              </label>
+            {/* Tracing Image Overlay Controls */}
+            <div className="p-2.5 rounded-xl bg-muted/40 border border-border space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-medium bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border/50 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors">
+                  <ImageIcon className="h-3.5 w-3.5 text-amber-500" />
+                  <span>{hasOverlay ? "Replace Image" : "Add Trace Image"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleOverlayUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                {hasOverlay && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={toggleOverlayLock}
+                      className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                        overlayLocked
+                          ? "bg-amber-500/15 border-amber-500/50 text-amber-600 dark:text-amber-400"
+                          : "bg-secondary border-border text-secondary-foreground hover:bg-secondary/80"
+                      }`}
+                      title={
+                        overlayLocked
+                          ? "Unlock to move/resize overlay"
+                          : "Lock overlay handles while drawing"
+                      }
+                    >
+                      {overlayLocked ? (
+                        <>
+                          <Lock className="h-3 w-3" />
+                          Locked
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="h-3 w-3" />
+                          Unlocked
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={removeOverlay}
+                      className="p-1.5 rounded-lg bg-secondary hover:bg-destructive/15 text-muted-foreground hover:text-destructive border border-border transition-colors"
+                      title="Remove Trace Image"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {hasOverlay && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={toggleOverlayLock}
-                    className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition ${
-                      overlayLocked
-                        ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
-                        : "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                    }`}
-                    title={
-                      overlayLocked
-                        ? "Unlock to move/resize overlay"
-                        : "Lock overlay handles while drawing"
-                    }
-                  >
-                    {overlayLocked ? (
-                      <>
-                        <Lock className="h-3 w-3" />
-                        Locked
-                      </>
-                    ) : (
-                      <>
-                        <Unlock className="h-3 w-3" />
-                        Unlocked
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={removeOverlay}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/60 text-slate-400 hover:text-red-400 border border-slate-700"
-                    title="Remove Trace Image"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Overlay Opacity</span>
+                    <span className="font-mono text-foreground">
+                      {Math.round(overlayOpacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.05}
+                    max={1}
+                    step={0.05}
+                    value={overlayOpacity}
+                    onChange={(e) => setOverlayOpacity(parseFloat(e.target.value))}
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    {overlayLocked
+                      ? "Overlay is locked so you can draw cleanly on top."
+                      : "Drag amber corners to resize (ratio locked), ✥ to move."}
+                  </p>
                 </div>
               )}
             </div>
-
-            {hasOverlay && (
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Overlay Opacity</span>
-                  <span className="font-mono text-slate-200">
-                    {Math.round(overlayOpacity * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.05}
-                  max={1}
-                  step={0.05}
-                  value={overlayOpacity}
-                  onChange={(e) => setOverlayOpacity(parseFloat(e.target.value))}
-                  className="w-full accent-amber-500 cursor-pointer"
-                />
-                <p className="text-[10px] text-slate-500">
-                  {overlayLocked
-                    ? "Overlay is locked so you can draw cleanly on top."
-                    : "Drag amber corners to resize (ratio locked), ✥ to move."}
-                </p>
-              </div>
-            )}
           </div>
-        </div>
 
-        {selectedFeature ? (
-          <div className="p-3 bg-slate-800/70 border-b border-slate-700 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-400">
-                Edit Selected Feature
-              </span>
-              <button
-                type="button"
-                onClick={deleteSelectedFeature}
-                className="text-red-400 hover:text-red-300 p-1 rounded hover:bg-slate-800"
-                title="Delete Feature"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="text-[11px] text-slate-400 block mb-1">
-                Name / Label
-              </label>
-              <input
-                type="text"
-                value={selectedFeature.properties?.name || ""}
-                onChange={(e) => updateSelectedProperty("name", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-blue-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[11px] text-slate-400 block mb-1">
-                  Category
-                </label>
-                <select
-                  value={selectedFeature.properties?.category || "building"}
-                  onChange={(e) =>
-                    updateSelectedProperty("category", e.target.value)
-                  }
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white outline-none"
+          {selectedFeature ? (
+            <div className="p-3 bg-muted/50 border-b border-border space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-primary">
+                  Edit Selected Feature
+                </span>
+                <button
+                  type="button"
+                  onClick={deleteSelectedFeature}
+                  className="text-destructive hover:bg-destructive/15 p-1.5 rounded transition-colors"
+                  title="Delete Feature"
                 >
-                  <option value="street">Street</option>
-                  <option value="building">Building</option>
-                  <option value="land">Land / Park</option>
-                  <option value="place">Place / POI</option>
-                </select>
+                  <Trash2 className="h-4 w-4" />
+                </button>
               </div>
+
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">
-                  Color
+                <label className="text-[11px] text-muted-foreground block mb-1">
+                  Name / Label
                 </label>
                 <input
-                  type="color"
-                  value={selectedFeature.properties?.fillColor || "#3b82f6"}
+                  type="text"
+                  value={selectedFeature.properties?.name || ""}
+                  onChange={(e) => updateSelectedProperty("name", e.target.value)}
+                  className="w-full bg-background border border-input rounded-lg px-2.5 py-2 lg:py-1.5 text-sm lg:text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] text-muted-foreground block mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={selectedFeature.properties?.category || "building"}
+                    onChange={(e) =>
+                      updateSelectedProperty("category", e.target.value)
+                    }
+                    className="w-full bg-background border border-input rounded-lg px-2 py-2 lg:py-1.5 text-sm lg:text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    {FEATURE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {CATEGORY_META[cat].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] text-muted-foreground block mb-1">
+                    Color
+                  </label>
+                  <input
+                    type="color"
+                    value={selectedFeature.properties?.fillColor || "#3b82f6"}
+                    onChange={(e) =>
+                      updateSelectedProperty("fillColor", e.target.value)
+                    }
+                    className="w-full h-9 lg:h-8 bg-background border border-input rounded-lg cursor-pointer p-0.5"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] text-muted-foreground block mb-1">
+                  Description
+                </label>
+                <input
+                  type="text"
+                  value={selectedFeature.properties?.description || ""}
                   onChange={(e) =>
-                    updateSelectedProperty("fillColor", e.target.value)
+                    updateSelectedProperty("description", e.target.value)
                   }
-                  className="w-full h-8 bg-slate-950 border border-slate-700 rounded-lg cursor-pointer"
+                  placeholder="Optional info shown on click..."
+                  className="w-full bg-background border border-input rounded-lg px-2.5 py-2 lg:py-1.5 text-sm lg:text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 />
               </div>
             </div>
+          ) : (
+            <div className="p-2.5 lg:p-3 bg-muted/30 border-b border-border text-[11px] text-muted-foreground flex items-center gap-2 shrink-0">
+              <AlertCircle className="h-4 w-4 text-muted-foreground/70 shrink-0" />
+              <span>
+                Tap any road, building, or pin on the map to edit its name or
+                drag vertices.
+              </span>
+            </div>
+          )}
 
-            <div>
-              <label className="text-[11px] text-slate-400 block mb-1">
-                Description
-              </label>
+          <div className="p-3 border-b border-border space-y-2 shrink-0">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5 lg:top-2" />
               <input
                 type="text"
-                value={selectedFeature.properties?.description || ""}
-                onChange={(e) =>
-                  updateSelectedProperty("description", e.target.value)
-                }
-                placeholder="Optional info shown on click..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-blue-500"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={`Search ${geoJson.features.length} features...`}
+                className="w-full bg-background border border-input rounded-lg pl-8 pr-2.5 py-2 lg:py-1.5 text-sm lg:text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
             </div>
-          </div>
-        ) : (
-          <div className="p-3 bg-slate-900/50 border-b border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-slate-500 shrink-0" />
-            <span>
-              Click any road, building, or pin on the map to edit its name or
-              drag vertices.
-            </span>
-          </div>
-        )}
-
-        <div className="p-3 border-b border-slate-800 space-y-2">
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 top-2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={`Search ${geoJson.features.length} features...`}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-slate-600"
-            />
-          </div>
-          <div className="flex gap-1 overflow-x-auto pb-0.5">
-            {(["all", "street", "place", "building", "land"] as const).map(
-              (tab) => (
+            <div className="flex gap-1 overflow-x-auto pb-0.5">
+              {(["all", ...FEATURE_CATEGORIES] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => setFilterCategory(tab)}
-                  className={`px-2 py-0.5 rounded text-[11px] capitalize ${
+                  className={`px-2.5 py-1 lg:px-2 lg:py-0.5 rounded text-[11px] capitalize shrink-0 transition-colors ${
                     filterCategory === tab
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-800 text-slate-400 hover:text-slate-200"
+                      ? "bg-primary text-primary-foreground font-medium"
+                      : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
                   }`}
                 >
                   {tab}
                 </button>
-              )
-            )}
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-800/60">
-          {filteredFeatures.map((feat, idx) => {
-            const id = feat.properties?.id || `feat-${idx}`;
-            const cat =
-              (feat.properties?.category as FeatureCategory) || "building";
-            const active = id === selectedId;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setSelectedId(id);
-                  if (mapRef.current) {
-                    const bounds = L.geoJSON(feat).getBounds();
-                    if (bounds.isValid()) {
-                      mapRef.current.fitBounds(bounds, {
-                        maxZoom: 18,
-                        padding: [50, 50],
-                      });
+          <div className="flex-1 overflow-y-auto divide-y divide-border">
+            {filteredFeatures.map((feat, idx) => {
+              const id = feat.properties?.id || `feat-${idx}`;
+              const cat =
+                (feat.properties?.category as FeatureCategory) || "building";
+              const active = id === selectedId;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(id);
+                    if (mapRef.current) {
+                      const bounds = L.geoJSON(feat).getBounds();
+                      if (bounds.isValid()) {
+                        mapRef.current.fitBounds(bounds, {
+                          maxZoom: 18,
+                          padding: [50, 50],
+                        });
+                      }
                     }
-                  }
-                }}
-                className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between hover:bg-slate-800/70 transition ${
-                  active ? "bg-blue-950/60 border-l-2 border-blue-500" : ""
-                }`}
-              >
-                <div className="truncate pr-2">
-                  <p className="font-medium text-slate-200 truncate">
-                    {feat.properties?.name || "Unnamed"}
-                  </p>
-                  <span className="text-[10px] uppercase text-slate-500">
-                    {cat}
-                  </span>
-                </div>
-                <Crosshair className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-              </button>
-            );
-          })}
+                  }}
+                  className={`w-full text-left px-3 py-2.5 lg:py-2 text-xs flex items-center justify-between hover:bg-accent hover:text-accent-foreground transition-colors ${
+                    active
+                      ? "bg-primary/10 border-l-2 border-primary font-medium"
+                      : ""
+                  }`}
+                >
+                  <div className="truncate pr-2">
+                    <p className="font-medium text-foreground truncate">
+                      {feat.properties?.name || "Unnamed"}
+                    </p>
+                    <span className="text-[10px] uppercase text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full inline-block"
+                        style={{
+                          backgroundColor:
+                            feat.properties?.fillColor || CATEGORY_COLORS[cat],
+                        }}
+                      />
+                      {CATEGORY_META[cat]?.label || cat}
+                    </span>
+                  </div>
+                  <Crosshair className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </aside>
     </div>
